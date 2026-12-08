@@ -250,6 +250,25 @@ What changing it needs, cheapest first:
 
 Recommendation: do 1 when Pokémon visibly walk through imported scenery in a real course. Do 3 only together with new course IDs, where every course needs a navmesh from scratch.
 
+### Course remake projects (2026-12-08)
+
+A modder remakes a course inside an existing slot (tested target: Florio `LC_001_A` leg 1). A new course ID is still deferred.
+
+- **Navmesh builder** (`src/navgen.rs`). It welds the walkable triangles (45 degrees by default) and merges them greedily into convex polygons of up to 6 vertices. The source triangles stay as detail triangles with edge flags. It builds a Detour-style BV tree and leaves the links zeroed (addTile rebuilds them). Then it rewraps the tile in the game's `navmshb` wrapper, updating the sizes, the params offset and dtNavMeshParams (origin, tile size, maxPolys). `validate` checks headers, indices and BV bounds; the game's own tile passes with the y check skipped (Detour truncates, so leaves differ by one quantum). Selftest: a Florio leg 1 rebuild from its collision gives 10,152 triangles and 2,573 polygons, and both tiles validate. `--rebuild-navmesh --export DIR --pack NAME` writes such a pack for an A/B ride.
+- **Project file** (`src/remake.rs`, format `snap-course-editor-project` v1). It holds the course and leg, the pack name, a glTF scene, `replace_course`, `keep`, ground and props layers (template model plus material maps), the rail (drawn points, smoothing, height above ground), spawns and `max_slope`. Scene node roles come from name prefixes: `Ground`/`Terrain`, `Props`/`Scenery`, `Rail` (lines), `spawn_CH_nnn` (empties), and `ignore`/`_` for skipped nodes. A child takes its parent's role.
+- **Build** (`src/app/remake.rs`, `--project FILE --export DIR`, or the GUI panel "Remake a course"), in order:
+  1. Fit the rail to the leg's parts. Each part keeps its point count and its share of the length, so edge events stay on the same share of the ride.
+  2. Sink the course's own Pokémon (y - 100) and place copies of species the leg already has.
+  3. Collapse every mesh except the sky, backdrops and lighting.
+  4. Import the ground and props as `SM_USR_Leg<n>Ground`/`Props` (absolute placement, vertex colors honored).
+  5. Collapse every collision shape of the largest ground collision file, then append the ground shape (surface flags from the old ground) and the props shape.
+  6. Build the navmesh from the new ground and close the polygons under props. When replacing, the other ground navmeshes get every polygon switched off.
+- **Sample** (`--sample-island DIR`) writes a procedural island (7,688 ground triangles, 40 trees and rocks, a 96.7-unit smoothed rail and 6 spawn markers) with its project. Its build takes 1.7 to 3.7 s. Result: 196 spawns sunk, 6 placed, 678 mesh objects hidden in 78 files, 68 collision shapes collapsed, and a navmesh of 1,928 polygons (200 closed under props). The standalone package build writes a byte-identical pack.
+- **GUI.** The Draw rail tool appends a point at a set height above each clicked point, draws the line in the viewport and has Undo point, Clear and Lay rail (one undo step per part). The Remake a course panel has Open, Save (stores the drawn rail and the open course and leg) and Build into mod pack (into the export folder).
+- **In game: not confirmed.** The `post_tutorial` fixture was missing from `build\fixtures\saves` on 2026-12-08 (run `0-20261208_103725` exited 4). The one recreated at 11:03 starts before the scanner skit in the lab, and no route reached the map. Runs `0-20261208_110519` and `0-20261208_111215` (pack) and `0-20261208_111910` (no pack; frames show the scanner skit) all timed out in the hub. Run `0-20261208_112241` stayed on the title. All four were hidden, muted, capped at 30 fps and 640x360. Next: once a real post-tutorial fixture is back, run `test/ride_remake.txt` with `SNAP_MODS_DIR` set to the sample pack. Pass means "end of route reached" plus frames of the island at rail 6 to 85.
+- **Open limits.** Rail speed is not decoded (a fixed 0.82 units/s), so only length sets ride time. Spawns copy existing species only. Imported models are lit from one template texel, with no baked shadows. Generated spawn copies did not show in an earlier procgen run, while a Dodrio copy of 1:5 did; the sample uses 1:5 (CH_007) among others.
+- **Public package:** `A:\AI\Recomps\snap-course-editor` (local git repo, branch main, no remote): the same source, the vendored schema, a README with a remake guide, MIT LICENSE, third-party notices, GitHub metadata suggestions and a Reddit reply draft.
+
 ## Milestones
 
 1. **Viewer (done).** Open a course pack, list parts, draw geometry, rail, paths and spawns. Proof: `shots/florio_leg1.png` (local).
