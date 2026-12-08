@@ -12,7 +12,7 @@
 use crate::fb::{Buf, Table};
 use std::collections::{HashMap, HashSet};
 
-const SCHEMA: &str = include_str!("../../../analysis/registries/schemas/levelb.fbs");
+const SCHEMA: &str = include_str!("../schemas/levelb.fbs");
 
 pub struct Schema {
     /// table name -> slot -> field type

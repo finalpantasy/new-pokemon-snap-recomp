@@ -18,6 +18,8 @@ use egui_wgpu::wgpu;
 use glam::Vec3;
 use std::path::PathBuf;
 
+mod remake;
+
 pub struct Gpu<'a> {
     pub device: &'a wgpu::Device,
     pub queue: &'a wgpu::Queue,
@@ -122,6 +124,8 @@ pub enum Tool {
     Place,
     Scatter,
     Terrain,
+    /// Click the ground to draw a new camera rail (the Remake a course panel lays it onto the course's rail)
+    Rail,
 }
 
 /// A terrain stroke in progress (one undo step).
@@ -203,6 +207,8 @@ pub struct EditorApp {
     gen_hide: Option<crate::hide::Corridor>,
     random: RandomForm,
     reskin: ReskinForm,
+    /// The Remake a course panel and the Draw rail tool.
+    remake: remake::RemakeForm,
 }
 
 fn col32(c: [f32; 3]) -> egui::Color32 {
@@ -267,6 +273,7 @@ impl EditorApp {
             gen_hide: None,
             random: RandomForm::default(),
             reskin: ReskinForm::default(),
+            remake: remake::RemakeForm::default(),
         }
     }
 
@@ -570,6 +577,7 @@ impl EditorApp {
                     materials: if f.material.is_empty() { vec![] } else { vec![f.material.clone()] },
                     scale: f.scale,
                     place: (Vec3::ZERO, 0.0),
+                    ..Default::default()
                 };
                 // at the selected object, else at the view's center; the height is above the ground there
                 let at = self.sel.and_then(|s| edit::position(c, s)).unwrap_or(self.cam.target);
@@ -718,6 +726,21 @@ impl EditorApp {
             }
         }
         seen
+    }
+
+    /// Species a remake can place on this leg (each has a spawn of its own to copy): (species label, source `L:I`).
+    pub fn species_list(&self) -> Vec<(String, String)> {
+        let Some(c) = &self.loaded else { return vec![] };
+        Self::species_sources(c)
+            .into_iter()
+            .map(|(k, s)| {
+                let at = match s {
+                    Sel::Spawn(l, i) => format!("{l}:{i}"),
+                    _ => String::new(),
+                };
+                (k, at)
+            })
+            .collect()
     }
 
     /// What the scatter rules need: the rail and which models are ground, sky or other.
@@ -1186,6 +1209,7 @@ impl EditorApp {
             materials: mats,
             scale: 1.0,
             place: (Vec3::ZERO, 0.0),
+            ..Default::default()
         };
         let pack = self.pack_name.clone();
         let lines = match crate::import_pack::import_into(data, c, &spec, Vec3::new(a.x, 0.0, a.z), 0.0, None, root, &pack) {
@@ -1508,6 +1532,9 @@ impl EditorApp {
                 if self.tool == Tool::Terrain && self.loaded.is_some() {
                     self.terrain_ui(ui);
                     ui.separator();
+                } else if self.tool == Tool::Rail && self.loaded.is_some() {
+                    self.rail_draw_ui(ui);
+                    ui.separator();
                 } else if self.tool != Tool::Select && self.loaded.is_some() {
                     self.placing_ui(ui, &mut acts);
                     ui.separator();
@@ -1519,6 +1546,7 @@ impl EditorApp {
                 self.import_ui(ui, &mut acts);
                 self.reskin_ui(ui, &mut acts);
                 self.random_ui(ui, &mut acts);
+                self.remake_ui(ui);
                 ui.separator();
                 self.parts(ui, &mut acts);
             });
@@ -2519,6 +2547,8 @@ impl EditorApp {
                 .on_hover_text("Drag over the ground to paint several copies with random heading and size (B)");
             ui.selectable_value(&mut self.tool, Tool::Terrain, "Terrain")
                 .on_hover_text("Drag over the ground to raise, lower, smooth or flatten it, or to paint its top texture layer (T)");
+            ui.selectable_value(&mut self.tool, Tool::Rail, "Draw rail")
+                .on_hover_text("Click the ground point by point to draw a new camera rail from start to end; the rail follows as you click");
             if t0 != self.tool {
                 self.stroke_end();
                 self.ground_stroke_end();
@@ -2701,6 +2731,7 @@ impl EditorApp {
                         self.ground_stroke_begin(h.point);
                         self.ground_stroke_end();
                     }
+                    (Tool::Rail, Some(h)) => self.rail_click(h.point),
                     _ => self.status = "Nothing to place on there (is the scenery layer on?)".into(),
                 }
             } else {
@@ -2737,6 +2768,7 @@ impl EditorApp {
                 }
             }
         }
+        self.paint_drawn_rail(&ui.painter().with_clip_rect(rect), rect);
         // brush cursor and this stroke's copies (scenery copies show as dots until the stroke ends)
         if painting {
             let painter = ui.painter().with_clip_rect(rect);
@@ -2765,7 +2797,7 @@ impl EditorApp {
                     }
                 }
             }
-            if self.brush_src.is_none() && self.tool != Tool::Terrain {
+            if self.brush_src.is_none() && self.tool != Tool::Terrain && self.tool != Tool::Rail {
                 painter.text(rect.center_top() + egui::vec2(0.0, 36.0), egui::Align2::CENTER_TOP, "Pick a brush first (right panel)", egui::FontId::proportional(16.0), col);
             }
         }
@@ -2792,6 +2824,7 @@ impl EditorApp {
                     Tool::Place => "click: place a copy   left drag: orbit   right drag: pan   wheel: zoom   S select   B scatter",
                     Tool::Scatter => "left drag: paint copies   Alt+drag: orbit   right drag: pan   wheel: zoom   S select   P place",
                     Tool::Terrain => "left drag: shape or paint the ground   Alt+drag: orbit   right drag: pan   wheel: zoom   S select   [ ] brush size",
+                    Tool::Rail => "click: add a rail point   left drag: orbit   right drag: pan   wheel: zoom   S select",
                 });
             });
         });

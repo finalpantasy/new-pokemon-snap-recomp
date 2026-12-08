@@ -289,7 +289,7 @@ pub fn build(spec: &Spec, data_root: &Path) -> Result<Reskin, String> {
                 let w = format!("{} ({} vertices, {} triangles)", m.material, m.positions.len(), m.indices.len() / 3);
                 (m, w)
             };
-            let mut n: MeshObjectData = scenery::mesh_object(o, &o.name, o.subindex, &part)?;
+            let mut n: MeshObjectData = scenery::mesh_object(o, &o.name, o.subindex, &part, None)?;
             if o.bone_influences.is_empty() {
                 // a single-bound object follows its parent bone; keep it that way
                 n.bone_influences.clear();

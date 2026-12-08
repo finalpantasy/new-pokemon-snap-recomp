@@ -19,6 +19,8 @@ pub struct Part {
     /// up to four (index into `joints`, weight) per vertex, same length as `positions` when `joints` is not empty;
     /// vertices of an unskinned mesh in a skinned part get zero weights
     pub weights: Vec<[(u16, f32); 4]>,
+    /// vertex colors (glTF COLOR_0, RGBA), same length as `positions`, or empty when the source has none
+    pub colors: Vec<[f32; 4]>,
 }
 
 /// One primitive's skin: joint names and per-vertex joints and weights.
@@ -26,8 +28,19 @@ type Skin = (Vec<String>, Vec<[u16; 4]>, Vec<[f32; 4]>);
 
 impl Part {
     fn append(&mut self, p: &[[f32; 3]], n: Option<Vec<[f32; 3]>>, uv: Option<Vec<[f32; 2]>>, idx: &[u32], skin: Option<Skin>) {
+        self.append_colored(p, n, uv, None, idx, skin)
+    }
+    fn append_colored(&mut self, p: &[[f32; 3]], n: Option<Vec<[f32; 3]>>, uv: Option<Vec<[f32; 2]>>, col: Option<Vec<[f32; 4]>>, idx: &[u32], skin: Option<Skin>) {
         let base = self.positions.len() as u32;
         let count = p.len();
+        match col.filter(|c| c.len() == count) {
+            Some(c) => {
+                self.colors.resize(base as usize, [1.0; 4]);
+                self.colors.extend(c);
+            }
+            None if !self.colors.is_empty() => self.colors.resize(base as usize + count, [1.0; 4]),
+            None => {}
+        }
         match skin.filter(|s| s.1.len() == count && s.2.len() == count) {
             Some((names, j, w)) => {
                 // joints of this primitive's skin, as indices into the part's joint list
@@ -145,10 +158,19 @@ fn base64(s: &str) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
-fn load_gltf(path: &Path) -> Result<BTreeMap<String, Part>, String> {
-    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let g = gltf::Gltf::from_slice(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
-    let dir = path.parent().unwrap_or(Path::new("."));
+/// One node of a glTF scene, for whole-scene import: its name and its ancestors' names (outermost first), its world
+/// transform, its triangles as parts (world space, one per source material) and its line primitives (world space,
+/// each a list of segments).
+#[derive(Clone, Debug, Default)]
+pub struct SceneNode {
+    pub name: String,
+    pub ancestors: Vec<String>,
+    pub world: Mat4,
+    pub parts: BTreeMap<String, Part>,
+    pub lines: Vec<[Vec3; 2]>,
+}
+
+fn gltf_buffers(g: &gltf::Gltf, dir: &Path) -> Result<Vec<Vec<u8>>, String> {
     let mut buffers: Vec<Vec<u8>> = vec![];
     for b in g.buffers() {
         let data = match b.source() {
@@ -167,25 +189,34 @@ fn load_gltf(path: &Path) -> Result<BTreeMap<String, Part>, String> {
         }
         buffers.push(data);
     }
+    Ok(buffers)
+}
+
+/// Every node of a glTF file's default scene, in file order of traversal (parents before children).
+pub fn load_scene(path: &Path) -> Result<Vec<SceneNode>, String> {
+    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let g = gltf::Gltf::from_slice(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+    let buffers = gltf_buffers(&g, path.parent().unwrap_or(Path::new(".")))?;
     let scene = g.default_scene().or_else(|| g.scenes().next()).ok_or("no scene")?;
-    let mut out: BTreeMap<String, Part> = BTreeMap::new();
-    let mut stack: Vec<(gltf::Node, Mat4)> = scene.nodes().map(|n| (n, Mat4::IDENTITY)).collect();
-    while let Some((node, parent)) = stack.pop() {
+    let mut out = vec![];
+    let mut stack: Vec<(gltf::Node, Mat4, Vec<String>)> = {
+        let mut v: Vec<_> = scene.nodes().map(|n| (n, Mat4::IDENTITY, vec![])).collect();
+        v.reverse();
+        v
+    };
+    while let Some((node, parent, anc)) = stack.pop() {
         let m = parent * Mat4::from_cols_array_2d(&node.transform().matrix());
+        let name = node.name().map(str::to_string).unwrap_or_else(|| format!("node{}", node.index()));
         // a skinned mesh's vertices are in the skeleton's bind space; glTF ignores the mesh node's own transform
         let skin = node.skin().map(|s| s.joints().map(|j| j.name().map(str::to_string).unwrap_or_else(|| format!("joint{}", j.index()))).collect::<Vec<_>>());
-        let (m, parent_m) = (if skin.is_some() { Mat4::IDENTITY } else { m }, m);
-        let nm = Mat3::from_mat4(m).inverse().transpose();
+        let mm = if skin.is_some() { Mat4::IDENTITY } else { m };
+        let nm = Mat3::from_mat4(mm).inverse().transpose();
+        let mut sn = SceneNode { name: name.clone(), ancestors: anc.clone(), world: m, ..Default::default() };
         if let Some(mesh) = node.mesh() {
             for prim in mesh.primitives() {
-                if prim.mode() != gltf::mesh::Mode::Triangles {
-                    continue;
-                }
                 let r = prim.reader(|b| buffers.get(b.index()).map(|v| v.as_slice()));
                 let Some(pos) = r.read_positions() else { continue };
-                let p: Vec<[f32; 3]> = pos.map(|v| m.transform_point3(Vec3::from(v)).to_array()).collect();
-                let n = r.read_normals().map(|it| it.map(|v| (nm * Vec3::from(v)).normalize_or_zero().to_array()).collect());
-                let uv = r.read_tex_coords(0).map(|t| t.into_f32().collect());
+                let p: Vec<[f32; 3]> = pos.map(|v| mm.transform_point3(Vec3::from(v)).to_array()).collect();
                 let idx: Vec<u32> = match r.read_indices() {
                     Some(i) => i.into_u32().collect(),
                     None => (0..p.len() as u32).collect(),
@@ -193,10 +224,29 @@ fn load_gltf(path: &Path) -> Result<BTreeMap<String, Part>, String> {
                 if idx.iter().any(|&i| i as usize >= p.len()) {
                     return Err(format!("mesh {:?}: index out of range", mesh.name()));
                 }
+                let pv = |i: u32| Vec3::from(p[i as usize]);
+                match prim.mode() {
+                    gltf::mesh::Mode::Triangles => {}
+                    gltf::mesh::Mode::Lines => {
+                        sn.lines.extend(idx.chunks_exact(2).map(|w| [pv(w[0]), pv(w[1])]));
+                        continue;
+                    }
+                    gltf::mesh::Mode::LineStrip | gltf::mesh::Mode::LineLoop => {
+                        sn.lines.extend(idx.windows(2).map(|w| [pv(w[0]), pv(w[1])]));
+                        if prim.mode() == gltf::mesh::Mode::LineLoop && idx.len() > 2 {
+                            sn.lines.push([pv(idx[idx.len() - 1]), pv(idx[0])]);
+                        }
+                        continue;
+                    }
+                    _ => continue,
+                }
+                let n = r.read_normals().map(|it| it.map(|v| (nm * Vec3::from(v)).normalize_or_zero().to_array()).collect());
+                let uv = r.read_tex_coords(0).map(|t| t.into_f32().collect());
+                let col = r.read_colors(0).map(|c| c.into_rgba_f32().collect());
                 // mirrored transforms flip the winding
-                let idx = if m.determinant() < 0.0 { idx.chunks_exact(3).flat_map(|t| [t[0], t[2], t[1]]).collect() } else { idx };
+                let idx = if mm.determinant() < 0.0 { idx.chunks_exact(3).flat_map(|t| [t[0], t[2], t[1]]).collect() } else { idx };
                 let mat = prim.material();
-                let name = mat.name().map(str::to_string).unwrap_or_else(|| match mat.index() {
+                let mname = mat.name().map(str::to_string).unwrap_or_else(|| match mat.index() {
                     Some(i) => format!("material{i}"),
                     None => "default".into(),
                 });
@@ -205,12 +255,47 @@ fn load_gltf(path: &Path) -> Result<BTreeMap<String, Part>, String> {
                     let w: Vec<[f32; 4]> = r.read_weights(0)?.into_f32().collect();
                     Some((names.clone(), j, w))
                 });
-                let part = out.entry(name.clone()).or_insert_with(|| Part { material: name, ..Default::default() });
-                part.append(&p, n, uv, &idx, sk);
+                let part = sn.parts.entry(mname.clone()).or_insert_with(|| Part { material: mname, ..Default::default() });
+                part.append_colored(&p, n, uv, col, &idx, sk);
             }
         }
-        for c in node.children() {
-            stack.push((c, parent_m));
+        let mut child_anc = anc;
+        child_anc.push(name);
+        for c in node.children().collect::<Vec<_>>().into_iter().rev() {
+            stack.push((c, m, child_anc.clone()));
+        }
+        out.push(sn);
+    }
+    Ok(out)
+}
+
+/// Merges parts by source material, in material-name order.
+pub fn merge_parts<'a>(nodes: impl IntoIterator<Item = &'a SceneNode>) -> Vec<Part> {
+    let mut out: BTreeMap<String, Part> = BTreeMap::new();
+    for n in nodes {
+        for (k, p) in &n.parts {
+            let e = out.entry(k.clone()).or_insert_with(|| Part { material: k.clone(), ..Default::default() });
+            let col = (!p.colors.is_empty()).then(|| p.colors.clone());
+            e.append_colored(&p.positions, Some(p.normals.clone()), Some(p.uvs.clone()), col, &p.indices, None);
+        }
+    }
+    out.into_values().filter(|p| !p.indices.is_empty()).collect()
+}
+
+fn load_gltf(path: &Path) -> Result<BTreeMap<String, Part>, String> {
+    let nodes = load_scene(path)?;
+    // skinned parts keep their joints: merge node by node through `append_colored` with the skin
+    let mut out: BTreeMap<String, Part> = BTreeMap::new();
+    for n in &nodes {
+        for (k, p) in &n.parts {
+            let e = out.entry(k.clone()).or_insert_with(|| Part { material: k.clone(), ..Default::default() });
+            let skin = (!p.joints.is_empty()).then(|| {
+                let j: Vec<[u16; 4]> = p.weights.iter().map(|w| w.map(|x| x.0)).collect();
+                let w: Vec<[f32; 4]> = p.weights.iter().map(|w| w.map(|x| x.1)).collect();
+                (p.joints.clone(), j, w)
+            });
+            let col = (!p.colors.is_empty()).then(|| p.colors.clone());
+            e.append_colored(&p.positions, Some(p.normals.clone()), Some(p.uvs.clone()), col, &p.indices, skin);
         }
     }
     Ok(out)

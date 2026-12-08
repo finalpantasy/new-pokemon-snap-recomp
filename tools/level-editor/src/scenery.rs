@@ -25,7 +25,7 @@ use ssbh_data::prelude::*;
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct Spec {
     /// the user's model file (.glb, .gltf, .obj)
     pub file: PathBuf,
@@ -41,6 +41,14 @@ pub struct Spec {
     /// geometry under an instance at the origin, and the game culls a model by its mesh bounds as stored: a model whose
     /// vertices sit around the origin and that is moved only by its instance never draws.
     pub place: (Vec3, f32),
+    /// parts already loaded (whole-scene import, a course remake); `file` is then only used in messages
+    pub parts: Option<Vec<crate::import::Part>>,
+    /// color sets: this value for every vertex instead of the template's average (a part's own vertex colors win)
+    pub color: Option<[f32; 4]>,
+    /// `place` is a world position as it is (no height above the ground under it)
+    pub absolute: bool,
+    /// leave the ground collision and navmesh alone (the caller writes them, as a course remake does)
+    pub skip_ground_files: bool,
 }
 
 pub struct Built {
@@ -292,7 +300,7 @@ pub(crate) fn match_layout(new: &[u8], template: &Path, shape: Option<&str>) -> 
     Ok(out.into_inner())
 }
 
-pub(crate) fn mesh_object(t: &MeshObjectData, shape: &str, sub: u64, p: &Part) -> Result<MeshObjectData, String> {
+pub(crate) fn mesh_object(t: &MeshObjectData, shape: &str, sub: u64, p: &Part, color: Option<[f32; 4]>) -> Result<MeshObjectData, String> {
     let n = p.positions.len();
     let pos = VectorData::Vector3(p.positions.iter().map(|v| (*v).into()).collect());
     let normals: Vec<[f32; 4]> = p.normals.iter().map(|v| [v[0], v[1], v[2], 0.0]).collect();
@@ -345,8 +353,9 @@ pub(crate) fn mesh_object(t: &MeshObjectData, shape: &str, sub: u64, p: &Part) -
         .color_sets
         .iter()
         .map(|a| {
-            let m = mean(&a.data);
-            AttributeData { name: a.name.clone(), data: same_shape(&a.data, n, |_| m) }
+            let m = color.unwrap_or_else(|| mean(&a.data));
+            let data = if p.colors.len() == n { same_shape(&a.data, n, |i| p.colors[i]) } else { same_shape(&a.data, n, |_| m) };
+            AttributeData { name: a.name.clone(), data }
         })
         .collect();
     if let Some(b) = t.bone_influences.first() {
@@ -373,7 +382,11 @@ pub fn build(spec: &Spec, a: &Archive, unpacked: &Path) -> Result<Built, String>
     if !(spec.scale.is_finite() && spec.scale > 0.0) {
         return Err("scale must be positive".into());
     }
-    let mut parts = crate::import::load(&spec.file)?;
+    let mut parts = match &spec.parts {
+        Some(p) if !p.is_empty() => p.clone(),
+        Some(_) => return Err(format!("{}: nothing to import", spec.name)),
+        None => crate::import::load(&spec.file)?,
+    };
     let (at, yaw) = spec.place;
     let rot = Quat::from_rotation_y(yaw.to_radians());
     for p in &mut parts {
@@ -451,7 +464,7 @@ pub fn build(spec: &Spec, a: &Archive, unpacked: &Path) -> Result<Built, String>
     let shapes: Vec<String> = (0..parts.len()).map(|i| if i == 0 { shape.clone() } else { format!("{shape}_{i}") }).collect();
     let mut mesh = MeshData { major_version: tmesh.major_version, minor_version: tmesh.minor_version, objects: vec![] };
     for (p, s) in parts.iter().zip(&shapes) {
-        mesh.objects.push(mesh_object(tobj, s, 0, p)?);
+        mesh.objects.push(mesh_object(tobj, s, 0, p, spec.color)?);
     }
     let mut cur = Cursor::new(vec![]);
     mesh.write(&mut cur).map_err(|e| format!("numshb write: {e}"))?;
@@ -474,7 +487,7 @@ pub fn build(spec: &Spec, a: &Archive, unpacked: &Path) -> Result<Built, String>
         let ok = pos.len() == p.positions.len()
             && pos.iter().zip(&p.positions).all(|(a, b)| (0..3).all(|k| (a[k] - b[k]).abs() < 1e-4))
             && uv.len() == p.uvs.len()
-            && uv.iter().zip(&p.uvs).all(|(a, b)| (0..2).all(|k| (a[k] - b[k]).abs() < 2e-3));
+            && uv.iter().zip(&p.uvs).all(|(a, b)| (0..2).all(|k| (a[k] - b[k]).abs() < 2e-3 + b[k].abs() * 1e-3)); // half-float UVs: relative error up to 2^-11
         if !ok {
             return Err("numshb re-read: positions or UVs differ".into());
         }

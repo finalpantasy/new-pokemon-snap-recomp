@@ -25,10 +25,13 @@ mod hide;
 mod shadow;
 mod import;
 mod import_pack;
+mod remake;
 mod reskin;
+mod sample;
 mod layout;
 mod level;
 mod modelb;
+mod navgen;
 mod pick;
 mod place;
 mod procgen;
@@ -95,6 +98,16 @@ struct Args {
     procgen_free_length: bool,
     /// RomFS root holding the original archives (default: `romfs-v262144` beside the data root)
     romfs: Option<PathBuf>,
+    /// --project FILE: build a course remake project into the pack (with --export DIR)
+    project: Option<PathBuf>,
+    /// --sample-island DIR: write the sample remake scene and project there
+    sample: Option<PathBuf>,
+    /// --sample-species CH_007,CH_016: Pokémon for the sample's spawn markers
+    sample_species: Vec<String>,
+    /// --rebuild-navmesh: write the leg's navmesh rebuilt from its own ground collision (a check of the generator)
+    rebuild_navmesh: bool,
+    /// --list-species: species of the leg that a remake can place
+    list_species: bool,
 }
 
 fn parse_vec3(d: &str) -> Result<Vec3, String> {
@@ -368,6 +381,11 @@ fn parse_args() -> Result<Args, String> {
         procgen_replace: false,
         procgen_free_length: false,
         romfs: None,
+        project: None,
+        sample: None,
+        sample_species: vec![],
+        rebuild_navmesh: false,
+        list_species: false,
     };
     let mut it = std::env::args().skip(1);
     while let Some(k) = it.next() {
@@ -543,16 +561,50 @@ fn parse_args() -> Result<Args, String> {
                 a.procgen_opts = Some(procgen::Opts { band: f[0], swing: f[1], relief: f[2], max_props: f[3] as usize, max_spawns: f[4] as usize, ..d });
             }
             "--romfs" => a.romfs = Some(val()?.into()),
+            "--project" => a.project = Some(val()?.into()),
+            "--sample-island" => a.sample = Some(val()?.into()),
+            "--sample-species" => a.sample_species = val()?.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect(),
+            "--rebuild-navmesh" => a.rebuild_navmesh = true,
+            "--list-species" => a.list_species = true,
             "--export" => a.export = Some(val()?.into()),
             "--pack" => a.pack = Some(val()?),
             "-h" | "--help" => {
-                println!("level-editor [--data DIR] [--course LC_001_A] [--variant 1] [--select L:I] [--move L:I:dx,dy,dz] [--export DIR --pack NAME] [--procgen course.json [--procgen-opts band,swing,relief,props,spawns] [--procgen-replace] [--procgen-free-length]] [--shot out.png] [--size WxH] [--advanced] [--summary] [--selftest]");
+                println!("level-editor [--data DIR] [--course LC_001_A] [--variant 1] [--select L:I] [--move L:I:dx,dy,dz] [--export DIR --pack NAME] [--procgen course.json [--procgen-opts band,swing,relief,props,spawns] [--procgen-replace] [--procgen-free-length]] [--shot out.png] [--size WxH] [--advanced] [--summary] [--selftest]\n  course remake: [--project project.json --export DIR [--pack NAME]] [--sample-island DIR [--sample-species CH_007,CH_016]] [--list-species] [--rebuild-navmesh --export DIR --pack NAME]");
                 std::process::exit(0);
             }
             _ => return Err(format!("unknown argument {k}")),
         }
     }
     Ok(a)
+}
+
+/// The leg's navmesh rebuilt by the generator from the leg's own ground collision (identity shapes), written as a mod
+/// pack. The ground and everything else stay as they are, so a ride with this pack checks the generator alone.
+fn rebuild_navmesh(data: &mut course::DataRoot, name: &str, variant: u32, dir: &std::path::Path, pack: &str) -> Result<String, String> {
+    let c = data.courses().into_iter().find(|c| c.name.eq_ignore_ascii_case(name)).ok_or("course not found")?;
+    let lc = data.load(&c, variant)?;
+    let arch = dir.join(edit::sanitize_pack(pack)).join(lc.archive.replace('/', std::path::MAIN_SEPARATOR_STR));
+    let mut out = vec![];
+    for m in lc.models.iter().filter(|m| ground::is_terrain_name(&m.inst.name)) {
+        let Some(src) = m.source.as_ref().and_then(|s| s.parent()) else { continue };
+        let (Ok(nb), Ok(cb)) = (std::fs::read(src.join(format!("{}.navmshb", m.inst.name))), std::fs::read(src.join(format!("{}.DC4A8177", m.inst.name)))) else { continue };
+        let tile = navgen::tile_of(&nb)?;
+        let tp = navgen::TileParams::from_tile(&nb, &tile);
+        let shapes = terrain::parse_collision(&cb)?;
+        let tris: Vec<[Vec3; 3]> = shapes.iter().filter(|s| s.identity()).flat_map(|s| s.tris.iter().map(|t| t.map(|i| s.verts[i as usize]))).collect();
+        let t = navgen::build_tile(&tris, &tp)?;
+        let w = navgen::rewrap(&nb, &t)?;
+        let v = navgen::validate(&w, &navgen::tile_of(&w)?, tp.winding)?;
+        std::fs::create_dir_all(&arch).map_err(|e| e.to_string())?;
+        let f = arch.join(format!("{}.navmshb", m.inst.name));
+        std::fs::write(&f, &w).map_err(|e| e.to_string())?;
+        out.push(format!("{}: {} -> {v}; {} -> {} bytes", m.inst.name, tile.poly_count, nb.len(), w.len()));
+    }
+    if out.is_empty() {
+        return Err("no ground with a navmesh and collision on this leg".into());
+    }
+    edit::write_pack_meta(dir, pack, "Navmesh rebuilt by the course editor's generator (test pack)")?;
+    Ok(out.join("\n"))
 }
 
 fn print_summary(data: &mut course::DataRoot, name: &str, variant: u32) -> Result<(), String> {
@@ -1175,6 +1227,31 @@ fn selftest(data: &mut course::DataRoot, name: &str, variant: u32) -> Result<boo
         check("a ground spot under the rail", false, "none with collision and navmesh".into());
     }
     lc.terrain = None;
+
+    // 9. a navmesh from scratch: the course's own tile reads as the generator writes, and a tile rebuilt from the
+    // ground collision fits the file's wrapper
+    for m in lc.models.iter().filter(|m| ground::is_terrain_name(&m.inst.name)) {
+        let Some(dir) = m.source.as_ref().and_then(|s| s.parent()) else { continue };
+        let (Ok(nb), Ok(cb)) = (std::fs::read(dir.join(format!("{}.navmshb", m.inst.name))), std::fs::read(dir.join(format!("{}.DC4A8177", m.inst.name)))) else { continue };
+        let tile = navgen::tile_of(&nb)?;
+        let tp = navgen::TileParams::from_tile(&nb, &tile);
+        let (org, tw, th, tiles, polys) = navgen::params_of(&nb)?;
+        check(
+            &format!("{} navmesh params match its tile", m.inst.name),
+            org == tile.bmin && (tw - (tile.bmax.x - tile.bmin.x)).abs() < 0.01 && (th - (tile.bmax.z - tile.bmin.z)).abs() < 0.01 && polys as usize == tile.poly_count,
+            format!("origin {org}, {tw} x {th}, {tiles} tile(s), {polys} polys; flags {:#x}, area {:#x}, winding {}", tp.flags, tp.area, tp.winding),
+        );
+        let v = navgen::validate_axes(&nb, &tile, tp.winding, 2);
+        check(&format!("{} original tile passes the generator's checks", m.inst.name), v.is_ok(), v.unwrap_or_else(|e| e));
+        let shapes = terrain::parse_collision(&cb)?;
+        let tris: Vec<[Vec3; 3]> = shapes.iter().filter(|s| s.identity()).flat_map(|s| s.tris.iter().map(|t| t.map(|i| s.verts[i as usize]))).collect();
+        let r = navgen::build_tile(&tris, &tp).and_then(|t| {
+            let w = navgen::rewrap(&nb, &t)?;
+            let nt = navgen::tile_of(&w)?;
+            navgen::validate(&w, &nt, tp.winding).map(|s| format!("{} ground triangles -> {s}; file {} -> {} bytes", tris.len(), nb.len(), w.len()))
+        });
+        check(&format!("{} navmesh rebuilt from its collision", m.inst.name), r.is_ok(), r.unwrap_or_else(|e| e));
+    }
     println!("selftest output in {}", out.display());
     Ok(ok)
 }
@@ -1187,8 +1264,68 @@ fn main() {
             std::process::exit(2);
         }
     };
+    if let Some(dir) = &args.sample {
+        let sp: Vec<&str> = if args.sample_species.is_empty() { vec!["CH_007", "CH_016", "CH_010"] } else { args.sample_species.iter().map(String::as_str).collect() };
+        match sample::write(dir, &sp) {
+            Ok(m) => println!("{m}"),
+            Err(e) => {
+                eprintln!("sample: {e}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
     let data = course::DataRoot::locate(args.data.as_deref());
     let course_name = args.course.clone().unwrap_or("LC_001_A".into());
+    if let Some(file) = &args.project {
+        let r = remake::Project::load(file).and_then(|mut p| {
+            if let Some(pk) = &args.pack {
+                p.pack = pk.clone();
+            }
+            let dir = args.export.clone().ok_or("--project needs --export DIR (a mods folder)")?;
+            let mut ed = app::EditorApp::new(data);
+            let t = std::time::Instant::now();
+            let m = ed.build_remake(&p, &dir)?;
+            Ok(format!("{m}\nbuilt in {:.1} s", t.elapsed().as_secs_f32()))
+        });
+        match r {
+            Ok(m) => println!("{m}"),
+            Err(e) => {
+                eprintln!("project: {e}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
+    if args.list_species {
+        let mut ed = app::EditorApp::new(data);
+        match ed.open(&course_name, args.variant) {
+            Ok(()) => {
+                for (sp, at) in ed.species_list() {
+                    println!("{sp}\t{at}");
+                }
+            }
+            Err(e) => {
+                eprintln!("{e}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
+    if args.rebuild_navmesh {
+        let r = data.and_then(|mut d| {
+            let dir = args.export.clone().ok_or("--rebuild-navmesh needs --export DIR")?;
+            rebuild_navmesh(&mut d, &course_name, args.variant, &dir, args.pack.as_deref().unwrap_or("navmesh-rebuild"))
+        });
+        match r {
+            Ok(m) => println!("{m}"),
+            Err(e) => {
+                eprintln!("rebuild navmesh: {e}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
     if args.summary || args.selftest || args.rail_view.is_some() || args.layout || args.rail_info || args.ground_info || !args.model_adds.is_empty() || args.import.is_some() || args.list_materials || args.reskin.is_some() || args.reskin_info {
         let r = match data {
             Ok(mut d) => {
@@ -1219,6 +1356,7 @@ fn main() {
                         materials: args.materials.clone(),
                         scale: args.import_scale,
                         place: (Vec3::ZERO, 0.0),
+                        ..Default::default()
                     };
                     dir.and_then(|dir| import_scenery(&mut d, &course_name, args.variant, &spec, *pos, args.import_yaw, args.romfs.as_deref(), &dir, args.pack.as_deref().unwrap_or("imported-scenery")))
                 } else if args.ground_info {

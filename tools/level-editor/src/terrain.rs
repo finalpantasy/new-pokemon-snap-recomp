@@ -12,13 +12,13 @@
 
 use glam::{EulerRot, Mat4, Quat, Vec3};
 
-fn u16_at(b: &[u8], p: usize) -> Option<u16> {
+pub(crate) fn u16_at(b: &[u8], p: usize) -> Option<u16> {
     Some(u16::from_le_bytes(b.get(p..p + 2)?.try_into().ok()?))
 }
-fn u32_at(b: &[u8], p: usize) -> Option<u32> {
+pub(crate) fn u32_at(b: &[u8], p: usize) -> Option<u32> {
     Some(u32::from_le_bytes(b.get(p..p + 4)?.try_into().ok()?))
 }
-fn i32_at(b: &[u8], p: usize) -> Option<i32> {
+pub(crate) fn i32_at(b: &[u8], p: usize) -> Option<i32> {
     Some(i32::from_le_bytes(b.get(p..p + 4)?.try_into().ok()?))
 }
 pub fn f32_at(b: &[u8], p: usize) -> Option<f32> {
@@ -27,7 +27,7 @@ pub fn f32_at(b: &[u8], p: usize) -> Option<f32> {
 pub fn put_f32(b: &mut [u8], p: usize, v: f32) {
     b[p..p + 4].copy_from_slice(&v.to_le_bytes());
 }
-fn put_u16(b: &mut [u8], p: usize, v: u16) {
+pub(crate) fn put_u16(b: &mut [u8], p: usize, v: u16) {
     b[p..p + 2].copy_from_slice(&v.to_le_bytes());
 }
 pub fn vec3_at(b: &[u8], p: usize) -> Option<Vec3> {
@@ -35,7 +35,7 @@ pub fn vec3_at(b: &[u8], p: usize) -> Option<Vec3> {
 }
 
 /// Absolute position of field `slot` of the table at `t`.
-fn field(b: &[u8], t: usize, slot: usize) -> Option<usize> {
+pub(crate) fn field(b: &[u8], t: usize, slot: usize) -> Option<usize> {
     let vt = (t as i64 - i32_at(b, t)? as i64) as usize;
     let vsize = u16_at(b, vt)? as usize;
     let e = 4 + 2 * slot;
@@ -45,7 +45,7 @@ fn field(b: &[u8], t: usize, slot: usize) -> Option<usize> {
     let o = u16_at(b, vt + e)? as usize;
     (o != 0).then_some(t + o)
 }
-fn indirect(b: &[u8], p: usize) -> Option<usize> {
+pub(crate) fn indirect(b: &[u8], p: usize) -> Option<usize> {
     Some(p + u32_at(b, p)? as usize)
 }
 
@@ -144,6 +144,45 @@ pub fn prop_face_flags(b: &[u8]) -> Option<[u32; 2]> {
         first.get_or_insert(fl);
     }
     first
+}
+
+/// Surface flags (both words) most common among the faces of the plain ground pieces (shapes with no transform).
+pub fn ground_face_flags(b: &[u8]) -> Option<[u32; 2]> {
+    let root = u32_at(b, 0)? as usize;
+    let v = indirect(b, field(b, root, 0)?)?;
+    let mut count: std::collections::HashMap<[u32; 2], usize> = std::collections::HashMap::new();
+    for i in 0..u32_at(b, v)? as usize {
+        let t = indirect(b, v + 4 + 4 * i)?;
+        let is = |s: usize, d: f32| field(b, t, s).and_then(|p| vec3_at(b, p)).is_none_or(|x| (x - Vec3::splat(d)).length() < 1e-4);
+        if !(is(0, 0.0) && is(1, 0.0) && is(2, 1.0)) {
+            continue;
+        }
+        let Some(faces) = field(b, t, 4).and_then(|p| indirect(b, p)) else { continue };
+        for k in 0..u32_at(b, faces)? as usize {
+            let ft = indirect(b, faces + 4 + 4 * k)?;
+            let Some(p) = field(b, ft, 1) else { continue };
+            *count.entry([u32_at(b, p)?, u32_at(b, p + 4)?]).or_default() += 1;
+        }
+    }
+    count.into_iter().max_by_key(|(k, n)| (*n, std::cmp::Reverse(*k))).map(|(k, _)| k)
+}
+
+/// Every shape of a collision file collapsed onto its own center (nothing left to stand on or bump into); the file
+/// keeps its size and layout. Returns the new bytes and the number of shapes collapsed.
+pub fn collapse_all_shapes(b: &[u8]) -> Result<(Vec<u8>, usize), String> {
+    let shapes = parse_collision(b)?;
+    let mut out = b.to_vec();
+    let mut n = 0;
+    for s in shapes.iter().filter(|s| !s.verts.is_empty()) {
+        let c = s.verts.iter().fold(Vec3::ZERO, |a, v| a + *v) / s.verts.len() as f32;
+        for k in 0..s.verts.len() {
+            for j in 0..3 {
+                put_f32(&mut out, s.verts_off + 12 * k + 4 * j, c[j]);
+            }
+        }
+        n += 1;
+    }
+    Ok((out, n))
 }
 
 /// Appends one collision shape (identity transform, vertices in the ground model's space) to a DC4A8177 file. The new
@@ -340,7 +379,7 @@ impl NavTile {
         (vs, u32_at(b, d).unwrap_or(0) as usize, b[d + 8] as usize)
     }
     /// Off-mesh polygons (type bit set) have no detail mesh and are left alone.
-    fn is_ground_poly(&self, b: &[u8], p: usize) -> bool {
+    pub fn is_ground_poly(&self, b: &[u8], p: usize) -> bool {
         b[self.polys_at + POLY * p + 31] >> 6 == 0
     }
 

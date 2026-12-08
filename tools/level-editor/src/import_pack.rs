@@ -102,11 +102,12 @@ pub fn import_into(data: &DataRoot, lc: &mut LoadedCourse, spec: &scenery::Spec,
     }
     // y is the height above the surface under (x, z) (ground or any other scenery), like click-to-place
     let (_, surf) = render::build_geometry(lc, render::Layers::default());
-    let pos = match surf.raycast(Vec3::new(pos.x, 1000.0, pos.z), Vec3::NEG_Y, 2000.0, None).map(|h| h.point.y) {
+    let pos = match surf.raycast(Vec3::new(pos.x, 1000.0, pos.z), Vec3::NEG_Y, 2000.0, None).map(|h| h.point.y).filter(|_| !spec.absolute) {
         Some(h) => {
             rep.push(format!("ground at ({:.1}, {:.1}) is y {h:.2}; placing {:.2} above it", pos.x, pos.z, pos.y));
             Vec3::new(pos.x, h + pos.y, pos.z)
         }
+        None if spec.absolute => pos,
         None => {
             rep.push(format!("no ground under ({:.1}, {:.1}); y {:.2} is absolute", pos.x, pos.z, pos.y));
             pos
@@ -153,8 +154,8 @@ pub fn import_into(data: &DataRoot, lc: &mut LoadedCourse, spec: &scenery::Spec,
     // collision: the model's triangles as one more shape in the collision file of the ground under it (the course's
     // rocks and props live there too); served as a loose file next to the level
     let center = (built.bounds.0 + built.bounds.1) * 0.5;
-    let mut collided = false;
-    for m in lc.models.iter().filter(|m| ground::is_terrain_name(&m.inst.name)) {
+    let mut collided = spec.skip_ground_files;
+    for m in lc.models.iter().filter(|m| ground::is_terrain_name(&m.inst.name) && !spec.skip_ground_files) {
         let Some(msrc) = &m.source else { continue };
         let fname = format!("{}.DC4A8177", m.inst.name);
         let packed = arch_dir.join(&fname);
@@ -187,7 +188,7 @@ pub fn import_into(data: &DataRoot, lc: &mut LoadedCourse, spec: &scenery::Spec,
     // navmesh: switch off the ground polygons the model stands on, so walking Pokémon go around it
     let world: Vec<[Vec3; 3]> = built.collision.1.iter().map(|t| t.map(|i| built.collision.0[i as usize])).collect();
     let spawns: Vec<Vec3> = lc.levels.iter().flat_map(|l| l.spawns.iter().map(|s| Vec3::from(s.pos))).collect();
-    for m in lc.models.iter().filter(|m| ground::is_terrain_name(&m.inst.name)) {
+    for m in lc.models.iter().filter(|m| ground::is_terrain_name(&m.inst.name) && !spec.skip_ground_files) {
         let Some(msrc) = &m.source else { continue };
         let fname = format!("{}.navmshb", m.inst.name);
         let packed = arch_dir.join(&fname);

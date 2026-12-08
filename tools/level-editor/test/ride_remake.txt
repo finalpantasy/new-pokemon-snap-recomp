@@ -1,0 +1,28 @@
+# fixture: post_tutorial
+# Course remake check (2026-12-08): a remake pack on Florio leg 1 (the sample island: new ground, props, a rail of about
+# 96 units drawn from scratch, six placed Pokémon) from the lab hub to photo select. Frame bursts at rail progress 6, 15,
+# 30, 60 and 85; ten photos (film 72 -> 62); then the course end and photo select.
+# Pass: "wait 'ui=photo_submit:FolderSelect' met" and "end of route reached". Set SNAP_MODS_DIR to the folder holding the
+# pack and SNAP_INPUT_SCRIPT to this file:
+# powershell -File host\run_boot.ps1 -SaveFixture post_tutorial -ShotAt 99999 -ShotMax 40 -Timeout 560
+repeat @f300 @f30000 120 40 A
+wait ui=map_select timeout=360
+repeat @f60 @f30000 120 8 A
+wait ride timeout=240
+wait ride>=6 timeout=60
+@f0 30 shot=10
+wait ride>=15 timeout=60
+@f0 30 shot=10
+wait ride>=30 timeout=60
+@f0 30 shot=10
+repeat @f90 @f6000 120 4 A
+wait film<=62 timeout=120
+wait ride>=60 timeout=120
+@f0 30 shot=10
+wait ride>=85 timeout=120
+@f0 30 shot=10
+wait ride_end timeout=200
+repeat @f120 @f60000 90 8 A
+wait ui=photo_submit:FolderSelect timeout=300
+@f0 30 shot=10
+end @f60
