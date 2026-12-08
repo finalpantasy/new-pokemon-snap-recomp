@@ -1839,6 +1839,7 @@ static void Pace(WindowImpl* w) {
 }
 
 int g_fdBurst = 0;
+bool PipelineShutterWindow();   // nvn_pipeline.cpp
 static bool PresentWindowOnce(QueueImpl* q, WindowImpl* w, int slot) {
   Host* h = q->host;
   if (slot < 0 || slot >= (int)w->tex.size()) { LogError("present of invalid slot %d", slot); return false; }
@@ -1876,6 +1877,25 @@ static bool PresentWindowOnce(QueueImpl* q, WindowImpl* w, int slot) {
   snap_rt::OnPresent();   // [rt]
   if (snap_hdr::LiveChanged()) w->needRecreate = true;   // HDR output / peak / paper white rows, no restart
   if (g_hooks.on_present) g_hooks.on_present(g_hooks.user, slot, src->b.width, src->b.height);
+
+  // [hold] Draws into per-frame targets skip while their pipeline compiles (GetPipeline), so a frame can be missing opaque geometry while the transparents
+  // that have pipelines still draw. Such a frame is not shown: nothing is acquired, blitted or presented (no frame generation, smoothcam, screenshot, dump or
+  // overlay work on it), so the display keeps the previous good image. At most 12 holds in a row, then the frame goes out as it is, so a stuck compile can
+  // never freeze the picture. Never while a photo is taken (those draws are must-have and nothing is skipped). A warm cache skips nothing: no hold, same output.
+  // SNAP_PIPELINE_HOLD=0 turns it off. The present was already paced (Pace above), so a held frame keeps the game's frame time.
+  {
+    static const bool holdOn = [] { const char* e = getenv("SNAP_PIPELINE_HOLD"); return !(e && e[0] == '0'); }();
+    static int holdRun = 0;
+    static bool shownOnce = false;
+    const uint32_t skipped = g_pipeSkipFrame.exchange(0, std::memory_order_relaxed);
+    if (holdOn && skipped && shownOnce && holdRun < 12 && !w->needRecreate && !PipelineShutterWindow()) {
+      holdRun++;
+      LifeCount(LS_PIPE_HOLD);
+      return true;
+    }
+    holdRun = 0;
+    shownOnce = true;
+  }
 
   // [framegen] With frame generation a game frame presents twice: pass 0 the interpolated frame (previous real frame -> this one,
   // nvn_framegen.cpp), pass 1 (half a base frame later) the real frame. Without it, or when nothing is to be shown, only pass 1 runs.
