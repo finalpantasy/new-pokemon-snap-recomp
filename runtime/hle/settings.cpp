@@ -128,6 +128,31 @@ void write_file() {
   }
 }
 
+// Retired keys (option audit 2026-12-08, docs/option-audit.md): options that left every menu because they did not work well, were not tested well, changed
+// the game away from the original, or were developer knobs. A value an older version saved stays in the file (a downgrade still finds it) but reads as unset,
+// so the game runs as shipped; --set cannot bring one back either. The env var behind each one still works for development (SNAP_ATMOS_FOG=1 and so on).
+const char* const kRetiredKeys[] = {
+    // effects added on top of the original picture
+    "contact_shadows", "foliage_aa", "leaf_translucency", "soft_particles", "specular_aa", "gfx_pom", "gfx_lighting", "gfx_bounce", "rt_reflect", "rt_gi", "rt_gi_rays",
+    "atmos_shafts", "atmos_fog", "atmos_exposure", "atmos_bloom", "atmos_clouds", "atmos_sky", "water_ssr", "water_caustics", "water_foam", "water_ocean",
+    "gfx_bokeh_dof", "gfx_motion_blur", "look", "look_intensity", "gfx_hdr_expand",
+    // switches that turn the game's own passes off, and tuning rows that only reached the photo-select screen
+    "gfx_pass_bloom", "gfx_pass_dof", "gfx_pass_grain", "gfx_pass_aberration", "ssao_quality", "gfx_ssao_samples", "gfx_ssao_hbao", "gfx_shadow_dist", "gfx_shadow_res", "gfx_lod_bias",
+    // view distance rows (photo scores not proven unchanged)
+    "gfx_distant_scenery", "gfx_lod_dist", "gfx_lod_force0", "gfx_draw_dist", "gfx_full_rate_anim",
+    // frame presentation experiments
+    "frame_generation", "smooth_camera", "gfx_gpl", "ui_smooth",
+    // gameplay changes
+    "neo_speed", "film", "skip_cutscenes", "shiny", "spawn_rand", "spawn_seed", "freecam", "freecam_freeze",
+    // photo file extras, audio and aim tuning
+    "hires_photos", "hdr_photos", "audio_resampler", "audio_range",
+    "stick_curve", "stick_deadzone", "gyro_smooth", "gyro_dead", "gyro_avg", "raw_mouse", "mouse_window_ms",
+};
+bool retired(const std::string& key) {
+  for (const char* k : kRetiredKeys) if (key == k) return true;
+  return false;
+}
+
 // Settings that reach the game through an env var read at start (the F1 menu's "restart needed" options). The key is stored only when the user chose
 // something; "" and "default" mean "leave the variable alone" (the game's own behavior). An env var set by hand always wins (set_env_if_unset).
 const struct { const char* key; const char* env; } kEnvKeys[] = {
@@ -267,7 +292,10 @@ void override_for_run(const std::string& key, const std::string& value) {
   g_over[key] = value;
 }
 
+bool is_retired(const std::string& key) { return retired(key); }
+
 std::string get(const std::string& key, const std::string& def) {
+  if (retired(key)) return def;   // kRetiredKeys: an old saved value or a --set reads as unset
   std::lock_guard<std::mutex> g(g_mu);
   if (!g_over.empty()) {   // --set key=value: this run only, never written to the file; safe mode keeps only what it keeps from the file
     auto ov = g_over.find(key);
@@ -446,6 +474,7 @@ bool env_wins(const std::string& key) {
 }
 
 bool has(const std::string& key) {
+  if (retired(key)) return false;
   std::lock_guard<std::mutex> g(g_mu);
   return g_kv.count(key) != 0;
 }

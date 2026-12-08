@@ -67,22 +67,20 @@ SnapRecomp.exe --play --data-dir D:\SnapData
 
 | Group | Keys |
 | --- | --- |
-| Frame rate | `fps_target`, `vsync`, `frame_generation`, `smooth_camera`, `gfx_full_rate_anim`, `fps_overlay`, `fps_overlay_corner` |
+| Frame rate | `fps_target`, `vsync`, `fps_overlay`, `fps_overlay_corner` |
 | Resolution and upscaling | `gfx_render_scale`, `gfx_upscaler`, `gfx_upscale_quality`, `gfx_aa`, `gfx_smaa_quality`, `gfx_sharpen`, `gfx_ultrawide` |
-| Detail | `gfx_aniso`, `gfx_lod_bias`, `gfx_draw_dist`, `gfx_lod_dist`, `gfx_lod_force0`, `gfx_pom`, `foliage_aa`, `leaf_translucency`, `soft_particles`, `specular_aa` |
-| Lighting and shadows | `gfx_lighting`, `gfx_bounce`, `gfx_shadow_res`, `gfx_shadow_dist`, `contact_shadows`, `ssao_quality`, `gfx_ssao_samples`, `gfx_ssao_hbao` |
-| Ray tracing | `rt_reflect`, `rt_gi`, `rt_gi_rays` |
-| HDR | `gfx_hdr`, `gfx_hdr_peak`, `gfx_hdr_paper`, `gfx_hdr_expand` |
-| Water | `water_ssr`, `water_caustics`, `water_foam`, `water_ocean` |
-| Atmosphere and lens | `atmos_shafts`, `atmos_fog`, `atmos_exposure`, `atmos_bloom`, `atmos_clouds`, `atmos_sky`, `gfx_bokeh_dof`, `gfx_motion_blur`, `film` |
-| Interface | `hud_scale`, `gfx_ui_font`, `ui_smooth`, `game_language`, `button_icons`, `swap_ab`, `win_size` |
-| Aim feel (`docs/aim-feel.md`) | `stick_curve`, `stick_deadzone`, `gyro_on`, `gyro_sens`, `gyro_smooth`, `gyro_dead`, `gyro_avg`, `raw_mouse`, `mouse_window_ms` |
+| Detail | `gfx_aniso` |
+| HDR | `gfx_hdr`, `gfx_hdr_peak`, `gfx_hdr_paper` |
+| Interface | `hud_scale`, `gfx_ui_font`, `game_language`, `button_icons`, `swap_ab`, `win_size` |
+| Gyro | `gyro_on`, `gyro_sens` |
 | Photos | `photo_export`, `photo_dir`, `hd_photos` |
-| Play | `fast_boot`, `skip_cutscenes`, `skip_course_intro`, `neo_speed`, `freecam`, `freecam_freeze`, `spawn_rand`, `spawn_seed`, `return_to_launcher` |
+| Play | `fast_boot`, `skip_course_intro`, `return_to_launcher` |
 | Preset | `gfx_profile` (`original`, `balanced`, `enhanced` or `max`: writes the preset's rows for this start, with no upscaler) |
 | Window and sound | `win_mode` (`windowed`, `borderless`), `win_monitor`, `win_pause`, `win_mute`, `frame_cap`, `audio_output` (`stereo`, `speakers`, `spatial`), `master_volume`, `music_volume`, `effects_volume`, `voice_volume` (0 to 1) |
 | Controller and mouse | `face_layout` (`position`, `nintendo`), `swap_sticks`, `left_invert_y`, `right_invert_y`, `toggle_zl`, `toggle_zr`, `mouse_look`, `mouse_sensitivity`, `mouse_invert_x`, `mouse_invert_y`, `mouse_touch`, `lock_cursor` (1 or 0) |
 | Accessibility | `access_cvd`, `access_cvd_strength`, `access_flash`, `access_ui_size`, `access_contrast`, `access_mono`, `access_toggle` |
+
+**Retired keys (option audit, 2026-12-08, [option-audit.md](option-audit.md)).** These keys left every menu. A value an older version saved stays in the file but is ignored, and `--set` ignores them too, so the game runs as shipped. For development each one still has its `SNAP_` variable (`--set SNAP_ATMOS_FOG=1`): the effect rows (`contact_shadows`, `foliage_aa`, `leaf_translucency`, `soft_particles`, `specular_aa`, `gfx_pom`, `gfx_lighting`, `gfx_bounce`, `rt_reflect`, `rt_gi`, `rt_gi_rays`, `atmos_*`, `water_*`, `gfx_bokeh_dof`, `gfx_motion_blur`, `look`, `look_intensity`, `gfx_hdr_expand`), the pass switches and shading rows (`gfx_pass_*`, `ssao_quality`, `gfx_ssao_samples`, `gfx_ssao_hbao`, `gfx_shadow_dist`, `gfx_shadow_res`, `gfx_lod_bias`), the view distance rows (`gfx_distant_scenery`, `gfx_lod_dist`, `gfx_lod_force0`, `gfx_draw_dist`, `gfx_full_rate_anim`), `frame_generation`, `smooth_camera`, `gfx_gpl`, `ui_smooth`, the gameplay changes (`neo_speed`, `film`, `skip_cutscenes`, `shiny`, `spawn_rand`, `spawn_seed`, `freecam`, `freecam_freeze`), `hires_photos`, `hdr_photos`, `audio_resampler`, `audio_range` and the aim tuning keys (`stick_curve`, `stick_deadzone`, `gyro_smooth`, `gyro_dead`, `gyro_avg`, `raw_mouse`, `mouse_window_ms`). The flags `--smooth-camera`, `--hdr-photos`, `--shiny`, `--gpl` and `--distant-scenery` set those variables directly, so they stay as development switches; they are not part of the base game.
 
 The window, sound and controller keys are held in `window.json`, `audio.json` and `input.json`, not in `settings.cfg`. `--set` turns each into a variable for this start (`SNAP_WINDOW_MODE`, `SNAP_VOL_MASTER`, `SNAP_CTL_<KEY>` and so on) and writes none of the three files. [option-map.md](option-map.md) lists every option with its key, its launcher page, its F1 tab and its tab in the game's own Settings screen.
 

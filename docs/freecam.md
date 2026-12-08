@@ -4,7 +4,7 @@ Fly the ride camera anywhere during a ride, take clean shots, and go back to the
 
 ## Using it
 
-During a ride press **F6** (or click both sticks, **L3 + R3**). The NEO-ONE stops on its rail and the camera is yours. Press F6 (or L3 + R3) again: the camera returns to the rail exactly where the ride paused and the ride goes on. The free camera switches itself off when the ride ends. It does nothing outside a ride (hub, lab, menus, photo select).
+Off by default since the option audit (2026-12-08): start the game with `SNAP_FREECAM=1` (or `--set SNAP_FREECAM=1`) to turn it on. During a ride press **F6** (or click both sticks, **L3 + R3**). The NEO-ONE stops on its rail and the camera is yours. Press F6 (or L3 + R3) again: the camera returns to the rail exactly where the ride paused and the ride goes on. The free camera switches itself off when the ride ends. It does nothing outside a ride (hub, lab, menus, photo select).
 
 | Action | Keyboard and mouse | Controller |
 | --- | --- | --- |
@@ -30,8 +30,8 @@ While the camera is on the game gets an idle controller: the photo shutter, zoom
 
 | Setting | Key / env | Default |
 | --- | --- | --- |
-| Free camera | `freecam` / `SNAP_FREECAM=0` turns the hotkeys off | on |
-| Freeze the world in free camera | `freecam_freeze` / `SNAP_FREECAM_FREEZE=1` | off |
+| Free camera | `SNAP_FREECAM=1` turns the hotkeys on (env only; the `freecam` key and F1 row were retired by the option audit, 2026-12-08) | off |
+| Freeze the world in free camera | `SNAP_FREECAM_FREEZE=1` (env only) | off |
 | Log the camera pose once a second | `SNAP_FREECAM_LOG=1` | off |
 
 ## How it works

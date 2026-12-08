@@ -5,7 +5,7 @@ Others), each with up to six row slots (selector_01..06_mc). A slot shows a two-
 (lb_pulldown, its popup pulldown_0N_mc lists up to 10 items) or a 0..10 dot slider (lb_number). This script adds ten PC
 tabs in two sets of five, reached with R past the game's last tab ("Other"):
 
-  Quality, Textures, Effects, Output, View  |  Display, Controller, Mouse, Audio, Photos
+  Quality, Output, Display, Controller, Mouse  |  Audio, Photos, Performance, Interface, Accessibility   (option audit 2026-12-08)
 
 Every PC tab is a new state cloned from "Others" (same tab bar, arrows, Restore Default button, sounds and help bar) whose
 rows are generated from TABS below; every pulldown row gets its own popup state cloned from the game's "NaviFrequency".
@@ -70,14 +70,11 @@ AA_CHOICES = (('default', 'Follows Look'), ('off', 'Original (FXAA)'), ('smaa', 
 TABS = [
     ('Quality', 'Picture quality for this PC version.', [
         # Graphics preset (docs/presets.md, runtime/hle/presets.h): one row over the rows of this and the next tabs; worked out from them, never stored, so
-        # changing any single row shows Custom. It took the slot of the older "Quality preset" row (still in the F1 menu), since this tab holds six rows.
-        row('Graphics preset', 'p', 'opt', 'gfx_profile', 'enhanced',
+        # changing any single row shows Custom. Option audit (2026-12-08, docs/option-audit.md): it also stands for the Look row, which left the menus;
+        # Original (the game as shipped) is the default again, and this one tab holds every picture row that is left.
+        row('Graphics preset', 'p', 'opt', 'gfx_profile', 'original',
             (('original', 'Original'), ('balanced', 'Balanced'), ('enhanced', 'Enhanced'), ('max', 'Max'), ('custom', 'Custom')),
-            'Sets the picture rows together. Enhanced is the new-install look. Max needs a fast GPU.' + R),
-        # Look: Enhanced / Original (owner 2026-11-15). One row flips anti-aliasing, sharpening, filtering, menu text, PNG copies and HD photos
-        # together (ui_options.cpp set_look); Restore Default Settings sets it back to Enhanced. Lighting v2 joins it later (visual_defaults.h hook).
-        row('Look', 'c', 'opt', 'gfx_look', 'enhanced', (('enhanced', 'Enhanced'), ('original', 'Original')),
-            'Enhanced: sharper picture, PNG copies, HD photos. Original: the game as shipped.' + R),
+            'Sets the picture rows together. Original is the game as shipped. Max needs a fast GPU.' + R),
         # Internal resolution, Anti-aliasing and Performance scaling are views over the same keys the F1 menu and the launcher use (runtime/hle/picture_rows.h):
         # Automatic = the key erased; an upscaler in the Anti-aliasing row draws native size, and Performance scaling picks its share. The row help is
         # replaced by a one-line note when another row overrides it (nativeopt.cpp options_note).
@@ -87,51 +84,16 @@ TABS = [
             'Pixels the 3D scene is drawn with. Automatic follows the Look and the Anti-aliasing row.' + R),
         row('Anti-aliasing', 'p', 'opt', 'gfx_aa', 'default', AA_CHOICES,
             'Smooths jagged edges. DLAA, FSR and XeSS need their files installed (the launcher).' + R),
-        # SMAA's own quality presets (nvn_aa.cpp SmaaPreset); the row says "Not used: ..." when SMAA is not the anti-aliasing in use
-        row('SMAA quality', 'p', 'opt', 'gfx_smaa_quality', 'high',
-            (('low', 'Low'), ('medium', 'Medium'), ('high', 'High'), ('ultra', 'Ultra')),
-            'Edge detection and search depth of SMAA. Low is fastest, Ultra catches the most.' + R),
         row('Performance scaling', 'p', 'opt', 'gfx_upscale_quality', 'off',
             (('off', 'Off'), ('quality', 'Quality'), ('balanced', 'Balanced'), ('performance', 'Performance')),
             'Draws fewer pixels, then an upscaler enlarges them. Needs DLSS, FSR or XeSS.' + R),
-    ]),
-    ('Textures', 'Texture, shadow and shading detail.', [
+        # (a pulldown, not the game's 0..10 slider: its knob is moved by the game's handler, which a PC page bypasses)
+        row('Sharpening', 'p', 'opt', 'gfx_sharpen', '0.00',
+            (('0.00', 'Off'),) + nums('0.10', '0.20', '0.30', '0.40', '0.50', '0.60', '0.70', '0.85', '1.00'),
+            'Contrast-adaptive sharpening after anti-aliasing. An upscaler turns it off unless set.' + R),
         row('Anisotropic filtering', 'p', 'opt', 'gfx_aniso', '0',
             (('0', 'Off (1x)'), ('2', '2x'), ('4', '4x'), ('8', '8x'), ('16', '16x')),
             'Keeps ground and walls sharp when seen at a slant. 16x costs almost nothing on a PC.' + R),
-        row('Texture sharpness', 'p', 'opt', 'gfx_lod_bias', 'auto',
-            (('auto', 'Automatic'), ('-2', '-2 (sharpest)'), ('-1.5', '-1.5'), ('-1', '-1 (sharper)'), ('-0.5', '-0.5'),
-             ('0', '0 (original)'), ('0.25', '+0.25'), ('0.5', '+0.5'), ('1', '+1 (softer)'), ('2', '+2 (softest)')),
-            'Sharper (negative) or softer (positive) texture detail. Sharper settings can shimmer.' + R),
-        row('Shadow resolution', 'p', 'opt', 'gfx_shadow_res', 'default',
-            (('512', '512'), ('default', '1024 (original)'), ('2048', '2048'), ('4096', '4096'), ('8192', '8192')),
-            'Size of the shadow map. Higher gives crisper shadow edges and uses more video memory.' + R),
-        row('Ambient occlusion', 'p', 'opt', 'ssao_quality', 'default',
-            (('default', 'Original'), ('high', 'High'), ('ultra', 'Ultra')),
-            'Soft contact shadows. Only the photo-select screen draws them.' + R),
-        row('Occlusion samples', 'p', 'opt', 'gfx_ssao_samples', 'default',
-            (('default', 'Original'),) + nums('8', '16', '64', '128', '256', '512'),
-            'Samples per pixel for ambient occlusion. Overrides the row above.' + R),
-        row('Horizon occlusion', 'p', 'opt', 'gfx_ssao_hbao', 'default',
-            (('default', 'Original'), ('12,48', 'Low'), ('16,64', 'Medium'), ('24,96', 'High'), ('32,128', 'Maximum')),
-            'Finer shading in creases and corners. Higher looks smoother and costs more speed.' + R),
-    ]),
-    ('Effects', 'Screen effects and color.', [
-        row('Bloom', 'c', 'opt', 'gfx_pass_bloom', 'default', ONOFF,
-            'The soft glow around bright areas. Off keeps the picture sharper.' + R),
-        row('Depth of field', 'c', 'opt', 'gfx_pass_dof', 'default', ONOFF,
-            'The blur on out-of-focus distance in some scenes. Off keeps everything sharp.' + R),
-        row('Film grain', 'c', 'opt', 'gfx_pass_grain', 'default', ONOFF,
-            'The film-grain noise in some scenes. Off removes it.' + R),
-        row('Chromatic aberration', 'c', 'opt', 'gfx_pass_aberration', 'default', ONOFF,
-            'The red and blue fringing at the screen edges in some scenes. Off removes it.' + R),
-        row('Color look', 'p', 'opt', 'look', 'neutral',
-            (('neutral', 'Neutral'), ('vivid', 'Vivid'), ('warm', 'Warm'), ('cool', 'Cool')),
-            'A color grade on the finished picture. Neutral leaves the game as shipped.' + R),
-        row('Look strength', 'p', 'opt', 'look_intensity', '1.00',
-            (('0.00', '0'), ('0.25', '0.25'), ('0.50', '0.5'), ('0.75', '0.75'), ('1.00', '1'), ('1.25', '1.25'),
-             ('1.50', '1.5')),
-            'How strongly the color look is applied. No effect while the look is Neutral.' + R),
     ]),
     ('Output', 'HDR output and frame rate.', [
         # HDR mode: a saved "1" (the old on/off row) is HDR10; nvn_hdr.cpp reads 0/off, 1/hdr10, scrgb
@@ -144,29 +106,12 @@ TABS = [
         row('HDR paper white', 'p', 'opt', 'gfx_hdr_paper', '200',
             nums('80', '100', '150', '200', '250', '300', '400', suffix=' nits'),
             'How bright ordinary white is. Lower it if the picture feels too bright in a dark room.' + R),
-        row('HDR highlights', 'p', 'opt', 'gfx_hdr_expand', '0.30',
-            nums('0.00', '0.10', '0.20', '0.30', '0.40', '0.50', '0.60', '0.80', '1.00'),
-            'How much bright areas are boosted in HDR. Needs HDR output on.' + R),
         row('Frame rate limit', 'p', 'opt', 'frame_cap', '0',
             (('0', 'Off'),) + nums('30', '45', '60', '75', '90', '120', '144', '165', '240', suffix=' FPS'),
             'Stops the game from drawing faster than this. Off keeps the original 60 FPS pacing.'),
         # live (runtime/nvn/nvn_vk.cpp snap_vsync_set: the next present rebuilds the swapchain); settings key vsync -> SNAP_VSYNC
         row('Vsync', 'p', 'opt', 'vsync', 'on', (('on', 'On'), ('adaptive', 'Adaptive'), ('fast', 'Fast'), ('off', 'Off')),
             'On: no tearing. Adaptive: tears only below the refresh rate. Fast: lower latency. Off: lowest, may tear.'),
-    ]),
-    ('View', 'How far detail reaches. These rows may change photo scores.', [
-        # three steps, as in the F1 table: settings.cpp moves any other stored value to the nearest of 1, 3 and 8 when the file is read (the 1.5x, 2x, 4x and
-        # 6x steps this row used to offer came back as 3x at the next start)
-        row('Detail distance', 'p', 'opt', 'gfx_lod_dist', '1',
-            (('1', 'Original'), ('3', 'High (3x)'), ('8', 'Max (8x)')),
-            'Pushes out where models switch to simpler versions. Costs some speed.' + R),
-        row('Always full detail', 'c', 'opt', 'gfx_lod_force0', '0', TOGGLE,
-            'Every model uses its most detailed version at any distance. Costs speed.' + R),
-        row('Draw distance', 'p', 'opt', 'gfx_draw_dist', '1',
-            (('1', '1x (original)'),) + nums('1.5', '2', '3', '4', '6', '8', suffix='x'),
-            'Pushes out where scenery and Pokémon stop being drawn.' + R),
-        row('Full-rate animation', 'c', 'opt', 'gfx_full_rate_anim', '0', TOGGLE,
-            'Far-away Pokémon animate every frame instead of every 2nd or 4th.' + R),
     ]),
     ('Display', 'Window and start-up settings.', [
         row('Window mode', 'c', 'opt', 'win_mode', '0', (('0', 'Windowed'), ('1', 'Borderless')),
@@ -178,8 +123,6 @@ TABS = [
             (('', 'Remembered'), ('1280x720', '1280 x 720'), ('1600x900', '1600 x 900'), ('1920x1080', '1920 x 1080'),
              ('2560x1440', '2560 x 1440'), ('3840x2160', '3840 x 2160')),
             'The picture size when windowed. Remembered keeps the size you last dragged it to.' + R),
-        row('Sharper menu text', 'c', 'opt', 'gfx_ui_font', 'off', (('auto', 'On'), ('off', 'Off')),
-            'At 1440p and above, draws menu letters twice as sharp, at the same size.' + R),
         row('Pause when unfocused', 'c', 'opt', 'win_pause', '1', TOGGLE,
             'Freezes the game while you are in another window.'),
         row('Fast boot', 'c', 'opt', 'fast_boot', '0', TOGGLE,
@@ -234,38 +177,6 @@ TABS = [
         # runtime/nvn/nvn_hdphoto.cpp (SNAP_HD_PHOTOS); needs a 4K-class render scale or upscaler
         row('HD photos', 'c', 'opt', 'hd_photos', '1', TOGGLE,
             'Shows photos at 2160x1440 in photo select and the album. Uses more disk and GPU memory.' + R),
-        row('NEO-ONE speed', 'p', 'opt', 'neo_speed', '1',
-            (('0.5', '0.5x'), ('0.75', '0.75x'), ('1', '1x (original)'), ('1.25', '1.25x'), ('1.5', '1.5x'), ('2', '2x'),
-             ('2.5', '2.5x'), ('3', '3x')),
-            'How fast the NEO-ONE rides through a course. Photos and scoring are not changed.' + R),
-        row('Photos per expedition', 'p', 'opt', 'film', 'default',
-            (('default', '72 (original)'),) + nums('100', '150', '200', '300', '500'),
-            'How many photos you can take before an expedition ends.' + R),
-        row('Skip dialogue', 'c', 'opt', 'skip_cutscenes', '0', TOGGLE,
-            'Presses A for you when a dialogue box is waiting. Choices are not answered for you.' + R),
-        # opt-in mod row (runtime/nvn/nvn_shiny.cpp, needs the shiny pack): key shiny -> SNAP_SHINY=1 + SNAP_SHINY_ODDS (settings.cpp)
-        row('Shiny Pokémon', 'p', 'opt', 'shiny', 'default',
-            (('default', 'Off'), ('4096', 'Rare (1/4096)'), ('512', 'Common (1/512)')),
-            'Very rarely, a Pokémon appears in its shiny colors. Cosmetic only; photo scores are unchanged.'
-            ' Needs a restart.'),   # (the usual ' Applies after restart.' passes the 112-character limit)
-    ]),
-    # Tab 11, the first of a third tab set (docs/advanced-graphics-options.md). Reserved slots, in order: AO radius and AO strength
-    # (SNAP_SSAO_RADIUS / SNAP_SSAO_STRENGTH are parsed in host/mods/gamemods.cpp but not applied yet), then the lighting stream's
-    # Lighting preset, shadow softness and ray-traced effects. Shadow distance is in the quality presets (High 2x, Ultra 4x, Maximum 8x).
-    ('Shadows & AO', 'Shadow and ambient occlusion detail.', [
-        row('Shadow distance', 'p', 'opt', 'gfx_shadow_dist', 'default',
-            (('default', '1x (original)'),) + nums('1.5', '2', '3', '4', '6', '8', '12', '16', suffix='x'),
-            'How far moving shadows reach. Pair with shadow resolution: farther is blurrier.' + R),
-        # live (runtime/nvn/nvn_contact.cpp snap_contact_shadows_set); stored as "1" or erased
-        row('Contact shadows', 'p', 'opt', 'contact_shadows', 'default', (('default', 'Off'), ('1', 'On')),
-            'Thin shadows where Pokémon and objects touch the ground. Works in sunlit scenes.'),
-        # foliage and particle upgrades (runtime/nvn/nvn_foliage.cpp): display only, photos keep the game's draw; read at start
-        row('Leaf edge smoothing', 'p', 'opt', 'foliage_aa', 'default', (('default', 'Off'), ('1', 'On')),
-            'Smooths jagged leaf and grass edges. Best with Anti-aliasing. Photos are unchanged.' + R),
-        row('Leaf translucency', 'p', 'opt', 'leaf_translucency', 'default', (('default', 'Off'), ('0.5', 'Subtle'), ('1', 'Strong')),
-            'Sunlight glows through leaves seen from the shade side. Photos are unchanged.' + R),
-        row('Soft particles', 'p', 'opt', 'soft_particles', 'default', (('default', 'Off'), ('1', 'On')),
-            'Dust, splashes and pollen fade where they meet the ground. Photos are unchanged.' + R),
     ]),
     # Tab 12 (third set): performance overlay, live (runtime/ui/ui_fps.cpp); F3 cycles the mode too
     ('Performance', 'On-screen frame rate and timing.', [
@@ -278,17 +189,6 @@ TABS = [
             (('default', "60 (the game's own)"),) + nums('72', '90', '120', '144', '165', '240'),
             'How fast the game runs. 90 and up run the game itself faster and need a fast processor.'),
     ]),
-    # (the upscaler and its quality are the Anti-aliasing and Performance scaling rows of the Quality tab now; Sharpening moved here to make room for SMAA quality)
-    ('Upscaler', 'Sharpening and frame generation.', [
-        # (a pulldown, not the game's 0..10 slider: its knob is moved by the game's handler, which a PC page bypasses)
-        row('Sharpening', 'p', 'opt', 'gfx_sharpen', '0.00',
-            (('0.00', 'Off'),) + nums('0.10', '0.20', '0.30', '0.40', '0.50', '0.60', '0.70', '0.85', '1.00'),
-            'Contrast-adaptive sharpening after anti-aliasing. An upscaler turns it off unless set.' + R),
-        row('Frame generation', 'p', 'opt', 'frame_generation', 'default', (('default', 'Off'), ('1', 'On')),
-            'Adds computed frames for smoother motion (AMD FSR). Turns off below 50 fps.' + R),
-        row('Smooth camera', 'c', 'opt', 'smooth_camera', 'default', (('default', 'Off'), ('1', 'On')),
-            'On a faster screen the camera pans on every refresh. Photos and scores unchanged.' + R),
-    ]),
     # Tab 14: HUD scale is live (runtime/nvn/nvn_hud.cpp snap_hud_scale_set); Skip course intro is read at start (host/mods/introskip.cpp)
     ('Interface', 'HUD size and course intro.', [
         row('HUD scale', 'p', 'opt', 'hud_scale', 'auto',
@@ -298,67 +198,11 @@ TABS = [
             'Plays the course fly-over about 8x faster. Rides, Pokémon and scores are not changed.' + R),
         row('Ultrawide', 'c', 'opt', 'gfx_ultrawide', 'auto', (('auto', 'Auto'), ('off', 'Off')),
             'On a screen wider than 16:9, Auto shows more of the world at the sides. Menus and photos stay 16:9.'),
-        row('Smooth interface', 'c', 'opt', 'ui_smooth', 'default', (('default', 'On'), ('0', 'Off')),
-            'Above 60 FPS, moves menus and the reticle every frame, not 60 times a second. Does nothing at 60 FPS.'),
         row('Button icons', 'p', 'opt', 'button_icons', 'auto',
             (('auto', 'Automatic'), ('switch', 'Switch'), ('xbox', 'Xbox'), ('playstation', 'PlayStation'), ('keyboard', 'Keyboard and mouse')),
             'Which button pictures the game shows. Automatic follows the controller you connect.'),
         row('Swap A and B', 'c', 'opt', 'swap_ab', '0', TOGGLE,
             'Confirm on the south button and back on the east button, like an Xbox or PlayStation pad.'),
-    ]),
-    # Tab 15 (third set): lens effects (runtime/nvn/nvn_lens_fx.cpp), display only; keys gfx_bokeh_dof / gfx_motion_blur -> SNAP_BOKEH_DOF / SNAP_MOTION_BLUR (settings.cpp)
-    ('Lens', 'Camera lens effects. Photos stay sharp.', [
-        row('Zoom bokeh', 'p', 'opt', 'gfx_bokeh_dof', 'default',
-            (('default', 'Off'), ('0.6', 'Light'), ('1', 'Medium'), ('1.6', 'Strong')),
-            'Round background blur while you zoom, focused on the reticle. Photos stay sharp.' + R),
-        row('Motion blur', 'p', 'opt', 'gfx_motion_blur', 'default',
-            (('default', 'Off'), ('0.5', 'Light'), ('1', 'Medium'), ('2', 'Strong')),
-            'Blur along the camera motion while the ride moves or you turn. Photos stay sharp.' + R),
-    ]),
-    # Atmosphere effects (runtime/nvn/nvn_atmos.cpp, docs/atmosphere.md), display only, all off by default, never drawn in photos. Tab 11 (Shadows & AO) had one free slot
-    # by the time these landed, so they take a tab of their own (tab 16, the first of a fourth set). Keys atmos_* -> SNAP_ATMOS_* (settings.cpp kEnvKeys)
-    ('Atmosphere', 'Light, haze, glow, clouds and sky. Photos are unchanged.', [
-        row('Light shafts', 'p', 'opt', 'atmos_shafts', 'default', (('default', 'Off'), ('1', 'On')),
-            'Sunbeams through leaves and haze. Photos are unchanged.' + R),
-        row('Height fog', 'p', 'opt', 'atmos_fog', 'default', (('default', 'Off'), ('1', 'On')),
-            'Haze that thickens toward the ground and the distance. Photos are unchanged.' + R),
-        row('Auto exposure', 'p', 'opt', 'atmos_exposure', 'default', (('default', 'Off'), ('1', 'On')),
-            'Caves open up and bright beaches ease down over about a second. Photos are unchanged.' + R),
-        row('Soft glow', 'p', 'opt', 'atmos_bloom', 'default', (('default', 'Off'), ('1', 'On')),
-            'A wider glow around the brightest highlights, on top of Bloom. Photos are unchanged.' + R),
-        row('Cloud shadows', 'p', 'opt', 'atmos_clouds', 'default', (('default', 'Off'), ('1', 'On')),
-            'Slow cloud shadows drift across the ground. Photos are unchanged.' + R),
-        row('Sky gradient', 'p', 'opt', 'atmos_sky', 'default', (('default', 'Off'), ('1', 'On')),
-            'Warm glow toward the sun, pale horizon haze, deeper blue overhead. Photos are unchanged.' + R),
-    ]),
-    # Water effects (runtime/nvn/nvn_ssr.cpp, docs/water-effects.md), display only, off by default, never drawn in photos. Live through snap_water_fx_set.
-    # Keys water_ssr / water_caustics / water_foam / water_ocean -> SNAP_WATER_SSR / SNAP_WATER_CAUSTICS / SNAP_WATER_FOAM / SNAP_WATER_OCEAN (settings.cpp kEnvKeys); stored "1" or erased.
-    ('Water', 'Sea reflections, caustics, foam and ocean waves. Photos are unchanged.', [
-        row('Water reflections', 'p', 'opt', 'water_ssr', 'default', (('default', 'Off'), ('1', 'On')),
-            'The sea mirrors the shore, rocks and Pokémon around it. Photos are unchanged.'),
-        row('Water caustics', 'p', 'opt', 'water_caustics', 'default', (('default', 'Off'), ('1', 'On')),
-            'Rippling light patterns on shallow sea floors and rocks. Photos are unchanged.'),
-        row('Shoreline foam', 'p', 'opt', 'water_foam', 'default', (('default', 'Off'), ('1', 'On')),
-            'White foam where the water meets sand and rock. Photos are unchanged.'),
-        row('Ocean waves', 'p', 'opt', 'water_ocean', 'default', (('default', 'Off'), ('1', 'On')),
-            'Rolling sea waves from a GPU simulation: reflections follow the swell, whitecaps on crests. Photos unchanged.'),
-    ]),
-    # Lighting: the F1 Lighting rows that had no native page (gfx_lighting / gfx_bounce / gfx_pom / rt_*), tab 18 of the fourth set
-    ('Lighting', 'Lighting, bounce light, surface depth and ray tracing. Photos are unchanged.', [
-        row('Lighting preset', 'p', 'opt', 'gfx_lighting', 'default',
-            (('default', 'Original'), ('enhanced', 'Enhanced'), ('maximum', 'Maximum')),
-            'One switch for the lighting look: soft contact shadows, shading in corners and a larger shadow map.'),
-        row('Bounce light', 'p', 'opt', 'gfx_bounce', 'default', (('default', 'Off'), ('1', 'On')),
-            'Colored light bouncing off nearby surfaces, such as green from grass onto a Pokémon.'),
-        row('Parallax detail', 'p', 'opt', 'gfx_pom', 'default', (('default', 'Off'), ('low', 'Low'), ('high', 'High')),
-            'Gives ground, rock and bark depth that shifts as you look. Costs speed on nearby terrain.'),
-        row('Ray traced reflections', 'p', 'opt', 'rt_reflect', 'default', (('default', 'Off'), ('1', 'On')),
-            'Water reflections that trace rays into the scene. Needs a ray tracing graphics card.' + R),
-        row('Ray traced bounce light', 'p', 'opt', 'rt_gi', 'default', (('default', 'Off'), ('1', 'On')),
-            'Bounce light gathered with rays. Needs a ray tracing graphics card and Bounce light on.' + R),
-        row('Bounce light quality', 'p', 'opt', 'rt_gi_rays', 'default',
-            (('default', '1 ray (fastest)'), ('2', '2 rays'), ('4', '4 rays')),
-            'Rays per pixel for ray traced bounce light. More rays look smoother and cost more.' + R),
     ]),
     # Accessibility (docs/accessibility.md): the same keys the launcher and the F1 menu use; Hold to toggle stays in the F1 menu's Accessibility tab
     ('Accessibility', 'Color vision, flashing, mono sound and menu size.', [
@@ -383,7 +227,7 @@ def live_keys():
     "Applies after restart." (it did for 36 rows after 2026-11-18 made them live)."""
     src = open(os.path.join(ROOT, 'runtime', 'ui', 'ui_options.cpp'), encoding='utf-8').read()
     keys = {m.group(1) for m in re.finditer(r'\n\s*\{"(\w+)",\s*"[^"]+",\s*k\w+,\s*kLive\b', src)}
-    assert len(keys) > 40, 'ui_options.cpp: the kLive scan found too few rows'
+    assert len(keys) > 20, 'ui_options.cpp: the kLive scan found too few rows'   # 29 after the option audit (2026-12-08)
     return keys
 
 

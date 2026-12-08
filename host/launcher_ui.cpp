@@ -413,32 +413,32 @@ void set_preset(const std::string& v) {
   }
 }
 
-// The Device row (host/steamdeck.h, docs/steam-deck.md): "steamdeck" writes the whole Steam Deck table, "desktop" erases it again. The row shows
-// Steam Deck only while every value of the table is stored, so changing any one of them afterwards shows Desktop.
-std::string get_device() {
-  for (const snapdeck::Kv& kv : snapdeck::cfg()) if (g.cfg.get(kv.key, "") != kv.val) return "desktop";
-  const hle::Json* m = g.win.j.get("mode");
-  const hle::Json* w = g.win.j.get("width");
-  const hle::Json* h = g.win.j.get("height");
-  if (!m || m->type != hle::Json::Str || m->s != snapdeck::window_mode()) return "desktop";
-  if (!w || w->type != hle::Json::Num || (int)w->n != snapdeck::kWidth || !h || h->type != hle::Json::Num || (int)h->n != snapdeck::kHeight) return "desktop";
-  return "steamdeck";
-}
-void set_device(const std::string& v) {
-  if (v == "steamdeck") {
-    for (const snapdeck::Kv& kv : snapdeck::cfg()) g.cfg.set(kv.key, kv.val);
-    g.win.j.set("mode", hle::Json::string(snapdeck::window_mode()));
-    g.win.j.set("width", hle::Json::number(snapdeck::kWidth));
-    g.win.j.set("height", hle::Json::number(snapdeck::kHeight));
-    g.win.j.set("maximized", hle::Json::boolean_(false));
-  } else if (v == "desktop") {
-    for (const snapdeck::Kv& kv : snapdeck::cfg()) g.cfg.erase(kv.key);
-    g.win.j.set("mode", hle::Json::string("windowed"));
-  } else return;
-  g.cfg.save();
-  g.win.save();
-}
-
+// The Device row (host/steamdeck.h, docs/steam-deck.md): "steamdeck" writes the whole Steam Deck table, "desktop" erases it again. The row shows
+// Steam Deck only while every value of the table is stored, so changing any one of them afterwards shows Desktop.
+std::string get_device() {
+  for (const snapdeck::Kv& kv : snapdeck::cfg()) if (g.cfg.get(kv.key, "") != kv.val) return "desktop";
+  const hle::Json* m = g.win.j.get("mode");
+  const hle::Json* w = g.win.j.get("width");
+  const hle::Json* h = g.win.j.get("height");
+  if (!m || m->type != hle::Json::Str || m->s != snapdeck::window_mode()) return "desktop";
+  if (!w || w->type != hle::Json::Num || (int)w->n != snapdeck::kWidth || !h || h->type != hle::Json::Num || (int)h->n != snapdeck::kHeight) return "desktop";
+  return "steamdeck";
+}
+void set_device(const std::string& v) {
+  if (v == "steamdeck") {
+    for (const snapdeck::Kv& kv : snapdeck::cfg()) g.cfg.set(kv.key, kv.val);
+    g.win.j.set("mode", hle::Json::string(snapdeck::window_mode()));
+    g.win.j.set("width", hle::Json::number(snapdeck::kWidth));
+    g.win.j.set("height", hle::Json::number(snapdeck::kHeight));
+    g.win.j.set("maximized", hle::Json::boolean_(false));
+  } else if (v == "desktop") {
+    for (const snapdeck::Kv& kv : snapdeck::cfg()) g.cfg.erase(kv.key);
+    g.win.j.set("mode", hle::Json::string("windowed"));
+  } else return;
+  g.cfg.save();
+  g.win.save();
+}
+
 // ---- the display (for VRR and "fit to display") ----------------------------------------------------------------------
 BOOL CALLBACK mon_handle_cb(HMONITOR m, HDC, LPRECT, LPARAM lp) { ((std::vector<HMONITOR>*)lp)->push_back(m); return TRUE; }
 void read_display() {
@@ -497,8 +497,8 @@ void apply_look_to_defaults() {   // the visual rows' defaults follow the Look (
   snapdef::saved_look().store(l == "original" ? 0 : l == "enhanced" ? 1 : -1, std::memory_order_relaxed);
 }
 void set_look(const std::string& v) {
-  if (v == "original" || !snapdef::kDefaultEnhanced) g.cfg.set("gfx_look", v);
-  else g.cfg.erase("gfx_look");
+  if ((v == "enhanced") == snapdef::kDefaultEnhanced) g.cfg.erase("gfx_look");   // the build's default Look is the erased key
+  else g.cfg.set("gfx_look", v == "enhanced" ? "enhanced" : "original");
   int n = 0;
   const char* const* keys = snapdef::look_keys(&n);
   for (int i = 0; i < n; ++i) g.cfg.erase(keys[i]);
@@ -551,7 +551,7 @@ void set_profile(const std::string& v) {
   const int p = snappreset::from_id(v);
   if (p < 0) return;
   snappreset::apply(p, [](const std::string& k, const std::string& val) {
-    if (k == "gfx_look") set_look(val.empty() ? "enhanced" : val);   // clears the Look's own rows too
+    if (k == "gfx_look") set_look(val.empty() ? (snapdef::kDefaultEnhanced ? "enhanced" : "original") : val);   // clears the Look's own rows too
     else if (val.empty()) g.cfg.erase(k);
     else g.cfg.set(k, val);
   }, pic_ctx());
@@ -879,17 +879,13 @@ void build_pages() {
   // with a one-line note when another row overrides it (hle/picture_rows.h)
   {
     Page p; p.name = "Picture";
-    Item gp = choice("Graphics preset", "", S_CFG, "enhanced",
+    Item gp = choice("Graphics preset", "", S_CFG, "original",
                      {{"original", "Original"}, {"balanced", "Balanced"}, {"enhanced", "Enhanced"}, {"max", "Max"}, {"custom", "Custom"}},
-                     "Sets the picture rows together. Original is the game as shipped, Balanced is lighter, Enhanced is the new-install look, Max needs a fast graphics card. Any single change shows Custom.");
+                     "Sets the picture rows together. Original is the game as shipped (the default). Enhanced adds supersampling, SMAA, sharpening, 16x filtering, PNG copies and HD photos; "
+                     "Balanced is a lighter Enhanced, Max needs a fast graphics card. Any single change shows Custom.");
     gp.kind = K_PROFILE;
     gp.ch[4].avail = false;   // "Custom" is only ever shown, never picked
     p.items.push_back(gp);
-    Item lk = choice("Look", "gfx_look", S_CFG, snapdef::kDefaultEnhanced ? "enhanced" : "original", {{"enhanced", "Enhanced"}, {"original", "Original"}},
-                     "Enhanced is the look new installs start with: smoother edges, sharpening, 16x filtering, sharper menu text and a PNG file for every photo. Original is the game as it shipped. "
-                     "Picking one sets all of those together; you can still change any row after. Photo scores are the same either way.");
-    lk.kind = K_LOOK;
-    p.items.push_back(lk);
     p.items.push_back(choice("Internal resolution", "gfx_render_scale", S_CFG, "auto",
                              {{"auto", "Automatic"}, {"fit", fit_label()}, {"0.50", "960 x 540"}, {"0.75", "1440 x 810"}, {"1.00", "1920 x 1080 (the game's own)"}, {"1.25", "2400 x 1350"},
                               {"1.50", "2880 x 1620"}, {"2.00", "3840 x 2160 (4K)"}, {"3.00", "5760 x 3240"}, {"4.00", "7680 x 4320 (8K)"}},
@@ -903,9 +899,6 @@ void build_pages() {
     const bool dl = has_dlss(), fs_ = has_fsr(), xe = has_xess();
     aa.ch[6].avail = dl; aa.ch[7].avail = fs_; aa.ch[8].avail = xe;
     p.items.push_back(aa);
-    p.items.push_back(choice("SMAA quality", "gfx_smaa_quality", S_CFG, "high",
-                             {{"low", "Low"}, {"medium", "Medium"}, {"high", "High"}, {"ultra", "Ultra"}},
-                             "Only SMAA reads this. Low is the fastest and misses fine edges. Medium is a good balance. High is the default. Ultra catches the faintest edges and costs the most. Low and Medium skip diagonal and corner handling."));
     Item pf = choice("Performance scaling", "gfx_upscale_quality", S_CFG, "off",
                      {{"off", "Off"}, {"quality", "Quality"}, {"balanced", "Balanced"}, {"performance", "Performance"}},
                      "Draws fewer pixels and enlarges them with DLSS, FSR or XeSS, so a slower graphics card keeps up. Quality draws 1.5x fewer, Balanced 1.7x, Performance 2x. "
@@ -917,12 +910,6 @@ void build_pages() {
     p.items.push_back(choice("Sharpening", "gfx_sharpen", S_CFG, snapdef::def("SNAP_SHARPEN"),
                              {{"0.00", "Off"}, {"0.15", "0.15"}, {"0.30", "0.30"}, {"0.50", "0.50"}, {"0.75", "0.75"}, {"1.00", "1.00"}},
                              "A gentle sharpening pass after anti-aliasing. Too much makes edges look hard."));
-    Item pr = choice("Detail preset", "", S_CFG, "normal",
-                     {{"verylow", "Very Low"}, {"low", "Low"}, {"normal", "Default"}, {"high", "High"}, {"ultra", "Ultra"}, {"maximum", "Maximum"}, {"custom", "Custom"}},
-                     "Sets the picture rows and the Detail page together. Default follows the Look row. It leaves an upscaler alone. Higher presets are sharper and slower; Maximum needs a very fast graphics card.");
-    pr.kind = K_PRESET;
-    pr.ch[6].avail = false;   // "Custom" is only ever shown, never picked
-    p.items.push_back(pr);
     g.pages.push_back(p);
   }
   // Detail
@@ -931,38 +918,11 @@ void build_pages() {
     p.items.push_back(choice("Anisotropic filtering", "gfx_aniso", S_CFG, snapdef::def("SNAP_ANISO"),
                              {{"0", "Off (the game's own)"}, {"2", "2x"}, {"4", "4x"}, {"8", "8x"}, {"16", "16x"}},
                              "Keeps ground and walls sharp at shallow angles. 16x costs almost nothing on a PC graphics card."));
-    p.items.push_back(choice("Lighting", "gfx_lighting", S_CFG, "default",
-                             {{"default", "Original"}, {"enhanced", "Enhanced"}, {"maximum", "Maximum"}},
-                             "One switch for the whole lighting look. Enhanced adds soft shadows that sharpen where they touch the ground, shading in corners and clean contact shadows. Maximum adds a larger shadow map, four times the reach and finer shading. Photos and scoring are untouched."));
-    p.items.push_back(choice("Bounce light", "gfx_bounce", S_CFG, "default",
-                             {{"default", "Off"}, {"1", "On"}},
-                             "Colored light that bounces off nearby surfaces, such as green from grass onto a Pokemon. Display only; photos and scoring are untouched."));
-    p.items.push_back(choice("Shadow resolution", "gfx_shadow_res", S_CFG, "default",
-                             {{"512", "512 (blocky)"}, {"default", "1024 (the game's own)"}, {"2048", "2048"}, {"4096", "4096"}, {"8192", "8192 (very heavy)"}},
-                             "Size of the moving shadow map. Higher gives crisper shadow edges and uses more video memory."));
-    p.items.push_back(choice("Ambient occlusion", "ssao_quality", S_CFG, "default",
-                             {{"default", "Default"}, {"high", "High"}, {"ultra", "Ultra"}},
-                             "Soft contact shadows. It mostly shows on the photo-select screen."));
-    p.items.push_back(choice("HD effects", "gfx_hd_effects", S_CFG, snapdef::def("SNAP_HD_EFFECTS"),
-                             {{"0", "Off (the game's own)"}, {"1", "On"}},
-                             "Draws the sea, splashes, dust and glow at the scene's full resolution instead of half, so they stay sharp at 1440p and 4K. Photo scoring is untouched."));
-    p.items.push_back(choice("Specular sparkle filter", "specular_aa", S_CFG, "default",
-                             {{"default", "Off (the game's own)"}, {"1", "On"}},
-                             "Calms the single-pixel glints that flicker on shiny or wet surfaces and Pokemon while the camera moves. Nothing is blurred. Photos are unchanged."));
     g.pages.push_back(p);
   }
   // Upscaling
   {
     Page p; p.name = "Upscaling";   // the upscaler itself is the Anti-aliasing row and its share the Performance scaling row (Picture page); this page holds what goes with it
-    {
-      Item fg = choice("Frame generation", "frame_generation", S_CFG, "default", {{"default", "Off"}, {"fsr", "AMD FSR"}, {"dlss", "NVIDIA DLSS"}},
-                       "Adds a computed frame between two real ones, so 60 fps looks like about 120. AMD FSR needs the files from Install upscalers. NVIDIA DLSS needs an RTX 40 or 50 card and the Streamline files in the upscalers\\streamline folder. It adds about one frame of delay and turns itself off under 50 fps. Photos and scoring never see it.");
-      fg.ch[1].avail = file_exists("upscalers\\amd_fidelityfx_framegeneration_vk.dll");
-      if (!fg.ch[1].avail) fg.ch[1].label += " (not installed)";
-      fg.ch[2].avail = file_exists("upscalers\\streamline\\sl.interposer.dll");
-      if (!fg.ch[2].avail) fg.ch[2].label += " (not installed)";
-      p.items.push_back(fg);
-    }
     p.items.push_back(choice("HDR output", "gfx_hdr", S_CFG, "0", {{"0", "Off"}, {"1", "HDR10"}, {"scrgb", "scRGB"}},
                              "For an HDR monitor with Windows HDR turned on. scRGB has far less banding."));
     Item inst; inst.label = "Install upscalers..."; inst.kind = K_ACTION; inst.act = UiResult::Upscalers;
@@ -986,8 +946,6 @@ void build_pages() {
     p.items.push_back(choice("Frame rate target", "fps_target", S_CFG, "default",
                              {{"default", "60 (the game's own)"}, {"72", "72"}, {"90", "90"}, {"120", "120"}, {"144", "144"}, {"165", "165"}, {"240", "240"}},
                              "How fast the game runs. 90 to 240 run the game itself faster and need a fast processor. Menus and dialogue keep their original speed."));
-    p.items.push_back(choice("Smooth camera", "smooth_camera", S_CFG, "default", {{"default", "Off"}, {"1", "On"}},
-                             "On a screen faster than the game, the camera turns and pans on every refresh. Adds about one frame of delay. Photos and scores are unchanged."));
     p.items.push_back(choice("Frame rate limit", "frame_cap", S_WIN, "0",
                              {{"0", "Off (the game's pacing)"}, {"30", "30"}, {"45", "45"}, {"60", "60"}, {"75", "75"}, {"90", "90"}, {"120", "120"}, {"144", "144"}, {"165", "165"}, {"240", "240"}},
                              "Stops the game from drawing faster than this. Off keeps the game's own pacing.", E_INT));
@@ -1008,10 +966,6 @@ void build_pages() {
                              "Stereo is right for most setups. Surround speakers and spatial need Windows to be set up for them."));
     p.items.push_back(choice("Audio latency", "audio_latency", S_CFG, "normal", {{"low", "Low"}, {"normal", "Normal"}, {"safe", "Safe"}},
                              "Low is the shortest delay, Safe a bigger buffer for crackle or Bluetooth."));
-    p.items.push_back(choice("Sample-rate conversion", "audio_resampler", S_CFG, "system", {{"system", "Windows default"}, {"sinc", "High quality"}, {"linear", "Linear"}},
-                             "Only matters when your device runs at 44.1 or 96 kHz instead of 48."));
-    p.items.push_back(choice("Dynamic range", "audio_range", S_CFG, "full", {{"full", "Full"}, {"reduced", "Reduced"}, {"night", "Night mode"}},
-                             "Night mode keeps quiet sounds audible and loud ones down."));
     g.pages.push_back(p);
   }
   // Controls
@@ -1024,18 +978,6 @@ void build_pages() {
                              "Swaps confirm and back on the controller: the south button confirms and the east button goes back, like an Xbox or PlayStation pad. The game's button pictures follow."));
     p.items.push_back(choice("Rumble", "rumble_on", S_CFG, "1", {{"1", "On"}, {"0", "Off"}}, "Controller vibration."));
     p.items.push_back(choice("Motion aiming (gyro)", "gyro_on", S_CFG, "0", {{"0", "Off"}, {"1", "On"}}, "Aim the camera by moving a controller that has motion sensors."));
-    p.items.push_back(choice("Stick response", "stick_curve", S_CFG, "linear", {{"linear", "Linear (default)"}, {"classic", "Classic"}, {"precise", "Precise"}},
-                             "How far the camera stick turns the camera for a given push. Classic and Precise give finer control near the center."));
-    p.items.push_back(choice("Stick dead zone", "stick_deadzone", S_CFG, "-1", {{"-1", "Follow the controls menu"}, {"0", "None"}, {"0.05", "5%"}, {"0.10", "10%"}, {"0.15", "15%"}, {"0.20", "20%"}, {"0.30", "30%"}},
-                             "The part of the stick's travel the game ignores. Follow the controls menu keeps each stick's own setting."));
-    p.items.push_back(choice("Gyro smoothing", "gyro_smooth", S_CFG, "0", {{"0", "Off"}, {"0.25", "Light"}, {"0.5", "Medium"}, {"1", "Strong"}},
-                             "Smooths motion aiming. More smoothing steadies the camera and adds a little delay."));
-    p.items.push_back(choice("Gyro sampling", "gyro_avg", S_CFG, "0", {{"0", "Latest sample (default)"}, {"1", "Average between frames"}},
-                             "Average between frames reads the motion sensor about every millisecond and gives the game the mean, so fast turns are not missed."));
-    p.items.push_back(choice("Raw mouse input", "raw_mouse", S_CFG, "0", {{"0", "Off (default)"}, {"1", "On"}},
-                             "Mouse aiming reads the mouse directly: no pointer acceleration and no movement lost between frames."));
-    p.items.push_back(choice("Mouse response window", "mouse_window_ms", S_CFG, "40", {{"40", "40 ms (default)"}, {"24", "24 ms"}, {"16", "16 ms (lowest delay)"}, {"8", "8 ms"}},
-                             "How much recent mouse movement is averaged for aiming. Shorter reacts faster and feels less smooth at low frame rates."));
     add_binding_summary(p);
     g.pages.push_back(p);
   }

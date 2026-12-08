@@ -62,7 +62,7 @@ bool parse_floats(const char* s, float* out, int n) {
 bool enabled() {
   if (g_enabled_cfg < 0) {
     const char* e = std::getenv("SNAP_FREECAM");
-    g_enabled_cfg = !(e && e[0] == '0') ? 1 : 0;
+    g_enabled_cfg = (e && *e && e[0] != '0') ? 1 : 0;   // off unless SNAP_FREECAM=1 (option audit 2026-12-08: F6 and a two-stick click are not the game's own)
   }
   return g_enabled_cfg != 0;
 }

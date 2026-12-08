@@ -77,7 +77,7 @@ int main() {
     std::map<std::string, std::string> kv;
     auto get = [&](const std::string& k) { auto it = kv.find(k); return it == kv.end() ? std::string() : it->second; };
     auto put = [&](const std::string& k, const std::string& v) { if (v.empty()) kv.erase(k); else kv[k] = v; };
-    EXPECT(current(get) == "enhanced");                                  // a fresh install (nothing stored) is Enhanced
+    EXPECT(current(get) == "original");                                  // a fresh install (nothing stored) is Original (option audit 2026-12-08)
     for (int p = 0; p < kCount; p++) {
       for (int m = 0; m < 8; m++) {                                      // every set of installed upscalers
         Ctx c; c.dlss = m & 1; c.fsr = m & 2; c.xess = m & 4;
@@ -94,7 +94,7 @@ int main() {
         }
         { std::map<std::string, std::string> saved = kv; put("gfx_aa", get("gfx_aa") == "off" ? "none" : "off"); EXPECT(current(get) == "custom"); kv = saved; }
         { std::map<std::string, std::string> saved = kv; put("gfx_upscaler", get("gfx_upscaler").empty() ? "fsr" : ""); EXPECT(current(get) == "custom"); kv = saved; }
-        { std::map<std::string, std::string> saved = kv; put("gfx_look", get("gfx_look").empty() ? "original" : "");
+        { std::map<std::string, std::string> saved = kv; put("gfx_look", get("gfx_look").empty() ? "enhanced" : "");
           EXPECT(current(get) == (p == 0 ? "enhanced" : p == 2 ? "original" : "custom")); kv = saved; }   // the Look alone flips Original and Enhanced into each other
       }
     }
@@ -106,8 +106,8 @@ int main() {
     // a preset written before DLSS was installed still reads as that preset afterwards
     { Ctx none; none.dlss = none.fsr = none.xess = false; kv.clear(); apply(3, put, none); EXPECT(current(get) == "max"); Ctx all; kv.clear(); apply(3, put, all); EXPECT(current(get) == "max"); }
     // stored default spellings read as erased; numbers compare as numbers
-    { kv.clear(); apply(3, put, Ctx{}); kv["leaf_translucency"] = "0.50"; kv["gfx_upscaler"] = kv["gfx_upscaler"]; EXPECT(current(get) == "max");
-      kv.clear(); kv["gfx_lighting"] = "default"; kv["fps_target"] = "default"; kv["gfx_render_scale"] = "auto"; kv["gfx_smaa_quality"] = "high"; EXPECT(current(get) == "enhanced"); }
+    { kv.clear(); apply(3, put, Ctx{}); kv["gfx_aniso"] = "16.0"; kv["gfx_upscaler"] = kv["gfx_upscaler"]; EXPECT(current(get) == "max");
+      kv.clear(); kv["gfx_look"] = "original"; kv["gfx_render_scale"] = "auto"; kv["gfx_smaa_quality"] = "high"; EXPECT(current(get) == "original"); }
     EXPECT(from_id("max") == 3 && from_id("custom") == -1 && std::string(label(0)) == "Original" && std::string(label(-1)) == "Custom");
   }
 

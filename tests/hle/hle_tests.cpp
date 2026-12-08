@@ -2406,6 +2406,7 @@ static void test_focus_guard() {
 // ---- free camera input (runtime/hle/freecam.cpp): hotkeys, an idle pad while on, accumulated movement, route tokens
 static void test_freecam() {
   g_test = "freecam";
+  hle::freecam::set_enabled(true);   // off by default since the option audit; SNAP_FREECAM=1 turns it on
   using namespace input;
   static RawInput raw;
   raw = RawInput{};
@@ -2747,60 +2748,67 @@ static void test_padfx() {
   // settings: persisted per file, live values pushed to pad_fx, env vars exported at load only when unset, forgotten on restart
   std::string f = (g_tmp / "settings_test.cfg").string();
   stdfs::remove(f);
-  _putenv_s("SNAP_LOOK", "");
-  _putenv_s("SNAP_SSAO_QUALITY", "");
+  _putenv_s("SNAP_ANISO", "");
+  _putenv_s("SNAP_SKIP_INTRO", "");
   settings::use_path_for_test(f);
   CHECK(!pad_fx().gyro_on.load() && pad_fx().rumble_on.load());
   settings::set_bool("gyro_on", true);
   settings::set_float("gyro_sens", 2.5f);
-  settings::set("look", "warm");
-  settings::set("ssao_quality", "high");
+  settings::set("gfx_aniso", "8");
+  settings::set("skip_course_intro", "1");
   CHECK(pad_fx().gyro_on.load() && std::fabs(pad_fx().gyro_sens.load() - 2.5f) < 1e-4f);
   settings::use_path_for_test(f);            // re-read from disk
-  CHECK(settings::get("look") == "warm" && settings::get_bool("gyro_on", false) && std::fabs(settings::get_float("gyro_sens", 0) - 2.5f) < 1e-3f);
-  CHECK(std::getenv("SNAP_LOOK") && std::string(std::getenv("SNAP_LOOK")).rfind("warm:", 0) == 0);   // look is a live row: exported while editing
+  CHECK(settings::get("gfx_aniso") == "8" && settings::get_bool("gyro_on", false) && std::fabs(settings::get_float("gyro_sens", 0) - 2.5f) < 1e-3f);
+  CHECK(std::getenv("SNAP_ANISO") && std::string(std::getenv("SNAP_ANISO")) == "8");   // anisotropic filtering is a live row: exported while editing
+  CHECK(!std::getenv("SNAP_SKIP_INTRO") || !*std::getenv("SNAP_SKIP_INTRO"));          // a restart row is not
   settings::apply(true);
-  CHECK(std::getenv("SNAP_LOOK") && std::string(std::getenv("SNAP_LOOK")).rfind("warm:", 0) == 0);
-  CHECK(std::getenv("SNAP_SSAO_QUALITY") && std::string(std::getenv("SNAP_SSAO_QUALITY")) == "high");
+  CHECK(std::getenv("SNAP_SKIP_INTRO") && std::string(std::getenv("SNAP_SKIP_INTRO")) == "1");
   settings::forget_exported_env();
-  CHECK(!std::getenv("SNAP_LOOK") || !*std::getenv("SNAP_LOOK"));
-  _putenv_s("SNAP_LOOK", "vivid:0.5");       // an env var set by hand wins
+  CHECK(!std::getenv("SNAP_ANISO") || !*std::getenv("SNAP_ANISO"));
+  _putenv_s("SNAP_ANISO", "2");              // an env var set by hand wins
   settings::apply(true);
-  CHECK(std::string(std::getenv("SNAP_LOOK")) == "vivid:0.5");
+  CHECK(std::string(std::getenv("SNAP_ANISO")) == "2");
   settings::forget_exported_env();
-  _putenv_s("SNAP_LOOK", "");
-  _putenv_s("SNAP_SSAO_QUALITY", "");
+  _putenv_s("SNAP_ANISO", "");
+  _putenv_s("SNAP_SKIP_INTRO", "");
   settings::set_bool("gyro_on", false);
   settings::set_float("gyro_sens", 1.0f);
-  // migration: an old gfx_draw_distance (LOD + cull together) becomes gfx_lod_dist + gfx_draw_dist, clamped to 8; a value already set is kept
-  // (then moved to the nearest Detail distance choice: 3.00 -> 3)
-  { std::ofstream o(f, std::ios::trunc); o << "gfx_draw_distance=12\ngfx_lod_dist=3.00\n"; }
+  // option audit (2026-12-08, docs/option-audit.md): a settings file from an older version with retired keys loads without errors; each retired key reads as
+  // unset, reaches no env var and cannot come back through --set, and the file keeps the old line (a downgrade still finds it)
+  for (const char* e : {"SNAP_LOOK", "SNAP_SSAO_QUALITY", "SNAP_ATMOS_FOG", "SNAP_LOD_DIST", "SNAP_FREECAM", "SNAP_FILM", "SNAP_SHINY", "SNAP_PASS_OFF"}) _putenv_s(e, "");
+  { std::ofstream o(f, std::ios::trunc); o << "look=warm\nlook_intensity=1.20\nssao_quality=high\natmos_fog=1\ngfx_draw_distance=12\ngfx_lod_dist=3.00\nfreecam=1\n"
+                                              "film=300\nshiny=512\ngfx_pass_dof=off\nbogus_key_from_the_future=7\ngfx_aniso=4\n"; }
   settings::use_path_for_test(f);
-  CHECK(!settings::has("gfx_draw_distance") && settings::get("gfx_draw_dist") == "8.00" && settings::get("gfx_lod_dist") == "3");
-  // Detail distance choice (2026-11-16): an old slider value goes to the nearest step; 1.2 is the original and is erased
-  { std::ofstream o(f, std::ios::trunc); o << "gfx_lod_dist=6.50\n"; }
-  settings::use_path_for_test(f);
-  CHECK(settings::get("gfx_lod_dist") == "8");
-  { std::ofstream o(f, std::ios::trunc); o << "gfx_lod_dist=1.20\n"; }
-  settings::use_path_for_test(f);
-  CHECK(!settings::has("gfx_lod_dist"));
-  // Look (owner 2026-11-15): an existing profile with no saved Look gets the Enhanced column for every key it never saved, keeps the keys it did save,
-  // a saved gfx_look=original follows the Original column, and SNAP_VISUALS set by hand wins over both
+  CHECK(settings::is_retired("look") && settings::is_retired("atmos_fog") && settings::is_retired("gfx_lod_dist") && !settings::is_retired("gfx_aniso"));
+  CHECK(settings::get("look", "neutral") == "neutral" && settings::get("ssao_quality") == "" && settings::get("atmos_fog") == "" && settings::get("gfx_lod_dist") == "");
+  CHECK(!settings::has("look") && !settings::has("freecam") && !settings::has("film") && settings::get("gfx_draw_dist") == "");
+  CHECK(settings::get("gfx_aniso") == "4" && settings::get("bogus_key_from_the_future") == "7");   // kept keys and unknown keys load as before
+  settings::apply(true);
+  for (const char* e : {"SNAP_LOOK", "SNAP_SSAO_QUALITY", "SNAP_ATMOS_FOG", "SNAP_LOD_DIST", "SNAP_FREECAM", "SNAP_FILM", "SNAP_SHINY", "SNAP_PASS_OFF"})
+    CHECK(!std::getenv(e) || !*std::getenv(e));
+  settings::override_for_run("atmos_fog", "1");
+  CHECK(settings::get("atmos_fog") == "");
+  settings::set("gfx_aniso", "16");          // a write keeps the retired lines in the file
+  { std::ifstream in(f); std::stringstream ss; ss << in.rdbuf(); CHECK(ss.str().find("atmos_fog=1") != std::string::npos && ss.str().find("gfx_aniso=16") != std::string::npos); }
+  settings::forget_exported_env();
+  _putenv_s("SNAP_ANISO", "");
+  // Look: an install with no saved Look follows the build's default column (kDefaultEnhanced; Original again since the option audit) for every key it never
+  // saved, keeps the keys it did save, a saved gfx_look follows its own column, and SNAP_VISUALS set by hand wins over both
   _putenv_s("SNAP_VISUALS", "");
   { std::ofstream o(f, std::ios::trunc); o << "gfx_aa=smaa\ngfx_sharpen=0.50\n"; }
   settings::use_path_for_test(f);
-  CHECK(snapdef::enhanced() && std::string(snapdef::def("SNAP_AA")) == "ssaa2+smaa" && std::string(snapdef::def("SNAP_ANISO")) == "16");
-  CHECK(std::string(snapdef::def("SNAP_HD_PHOTOS")) == "1" && std::string(snapdef::def("SNAP_PHOTO_EXPORT")) == "1" && std::string(snapdef::def("SNAP_UI_FONT_SCALE")) == "auto");
-  CHECK(settings::get("gfx_aa") == "smaa" && settings::get("gfx_sharpen") == "0.50");   // saved choices untouched
-  settings::set("gfx_look", "original");
-  CHECK(!snapdef::enhanced() && std::string(snapdef::def("SNAP_AA")) == "original" && std::string(snapdef::def("SNAP_SHARPEN")) == "0.00" && std::string(snapdef::def("SNAP_ANISO")) == "0");
+  CHECK(!snapdef::kDefaultEnhanced && !snapdef::enhanced() && std::string(snapdef::def("SNAP_AA")) == "original" && std::string(snapdef::def("SNAP_ANISO")) == "0");
   CHECK(std::string(snapdef::def("SNAP_HD_PHOTOS")) == "0" && std::string(snapdef::def("SNAP_PHOTO_EXPORT")) == "0" && std::string(snapdef::def("SNAP_UI_FONT_SCALE")) == "off");
+  CHECK(settings::get("gfx_aa") == "smaa" && settings::get("gfx_sharpen") == "0.50");   // saved choices untouched
+  settings::set("gfx_look", "enhanced");
+  CHECK(snapdef::enhanced() && std::string(snapdef::def("SNAP_AA")) == "ssaa2+smaa" && std::string(snapdef::def("SNAP_SHARPEN")) == "0.30" && std::string(snapdef::def("SNAP_ANISO")) == "16");
+  CHECK(std::string(snapdef::def("SNAP_HD_PHOTOS")) == "1" && std::string(snapdef::def("SNAP_PHOTO_EXPORT")) == "1" && std::string(snapdef::def("SNAP_UI_FONT_SCALE")) == "auto");
   CHECK(settings::get("gfx_aa") == "smaa");                          // flipping the Look in settings alone never rewrites another key (the menu row does that)
-  _putenv_s("SNAP_VISUALS", "enhanced"); CHECK(snapdef::enhanced()); _putenv_s("SNAP_VISUALS", "");
+  _putenv_s("SNAP_VISUALS", "original"); CHECK(!snapdef::enhanced()); _putenv_s("SNAP_VISUALS", "");
   settings::use_path_for_test(f);                                    // re-read: the saved Look survives a restart
-  CHECK(!snapdef::enhanced());
-  settings::erase("gfx_look");
   CHECK(snapdef::enhanced());
+  settings::erase("gfx_look");
+  CHECK(!snapdef::enhanced());
   int nlk = 0; const char* const* lk = snapdef::look_keys(&nlk);
   CHECK(nlk == 7 && std::string(lk[0]) == "gfx_aa" && std::string(lk[nlk - 1]) == "gfx_hd_effects");
   // Enhanced supersampling is relative to the output with a 2160-line budget (nvn_aa.cpp SsaaAutoScale): 1080p 2.0 (2x per side), 1440p 2.0 (1.5x), 2160p 2.0 (1.0x)

@@ -156,12 +156,6 @@ std::string vsync_note() {
   return f == "MAILBOX" ? "Your graphics driver does not offer this mode, so Vsync Fast (MAILBOX) is used instead."
                         : "Your graphics driver does not offer this mode, so Vsync On (FIFO) is used instead.";
 }
-// Under the Pipeline libraries row: what is in effect this run, and why (the row only applies at the next start).
-std::string gpl_note() {
-  std::string s = snap_gpl_state();
-  if (s.empty() || s.find("not set up") != std::string::npos) return "";
-  return "This run: " + s + ".";
-}
 void set_vsync(const std::string& v) {
   if (v == "on") st::erase("vsync");
   else st::set("vsync", v);
@@ -172,28 +166,6 @@ std::string get_fps_overlay() { return snap::ui::fps_overlay_value(); }
 void set_fps_overlay(const std::string& v) { snap::ui::fps_overlay_set(v); }
 std::string get_fps_corner() { return snap::ui::fps_overlay_corner_value(); }
 void set_fps_corner(const std::string& v) { snap::ui::fps_overlay_set_corner(v); }
-// Contact shadows: live, remembered as "contact_shadows" ("default" = off, erased; exported as SNAP_CONTACT_SHADOWS=1 at the next start)
-std::string get_contact() { return snap_contact_shadows_get() ? "1" : "default"; }
-void set_contact(const std::string& v) {
-  if (v == "1") st::set("contact_shadows", "1");
-  else st::erase("contact_shadows");
-  snap_contact_shadows_set(v == "1");
-}
-// Water effects (nvn_ssr.cpp): live, remembered as water_ssr / water_caustics / water_foam / water_ocean ("default" = off, erased; exported as SNAP_WATER_*=1 at the next start)
-template <int W> std::string get_water() { return snap_water_fx_get(W) ? "1" : "default"; }
-template <int W> void set_water(const std::string& v) {
-  static const char* const kKey[4] = {"water_ssr", "water_caustics", "water_foam", "water_ocean"};
-  if (v == "1") st::set(kKey[W], "1"); else st::erase(kKey[W]);
-  snap_water_fx_set(W, v == "1");
-}
-std::string get_water_ssr() { return get_water<0>(); }
-void set_water_ssr(const std::string& v) { set_water<0>(v); }
-std::string get_water_caustics() { return get_water<1>(); }
-void set_water_caustics(const std::string& v) { set_water<1>(v); }
-std::string get_water_foam() { return get_water<2>(); }
-void set_water_foam(const std::string& v) { set_water<2>(v); }
-std::string get_water_ocean() { return get_water<3>(); }
-void set_water_ocean(const std::string& v) { set_water<3>(v); }
 // HUD scale: live, remembered as "hud_scale" (auto = erased; exported as SNAP_HUD_SCALE at the next start)
 std::string get_hud_scale() { return snap_hud_scale_get(); }
 void set_hud_scale(const std::string& v) {
@@ -201,21 +173,14 @@ void set_hud_scale(const std::string& v) {
   else st::set("hud_scale", v);
   snap_hud_scale_set(v.c_str());
 }
-// Smooth interface above 60 fps (nvn_uismooth.h): live; on is the default (erased), off is remembered as "ui_smooth" = "0" (exported as SNAP_UI_SMOOTH=0 at the next start)
-std::string get_ui_smooth() { return snap_ui_smooth_get() ? "default" : "0"; }
-void set_ui_smooth(const std::string& v) {
-  if (v == "0") st::set("ui_smooth", "0"); else st::erase("ui_smooth");
-  snap_ui_smooth_set(v != "0");
-}
-// ---- Look: Enhanced / Original (owner 2026-11-15: new installs start Enhanced). One row flips every visual extra of hle/visual_defaults.h together:
-// anti-aliasing, sharpening, anisotropic filtering, menu text sharpness, PNG export and HD photos (the Lighting preset joins when Lighting v2 passes:
-// add its key to snapdef::look_keys() and its row to the visual_defaults.h table). Stored as key gfx_look ("original"; Enhanced is the erased default), exported
-// to the runtime through snapdef::saved_look (hle/settings.cpp apply). Picking either value also clears the rows' own keys, so the whole bundle follows the Look.
-std::string get_look() { return snapdef::enhanced() ? "enhanced" : "original"; }
+// ---- Look: Enhanced / Original. Every visual extra of hle/visual_defaults.h flips together: anti-aliasing, sharpening, anisotropic filtering, menu text
+// sharpness, PNG export and HD photos. Its own row left the menus in the option audit (2026-12-08); the Graphics preset row writes it. Stored as key gfx_look
+// (the build's default, snapdef::kDefaultEnhanced, is the erased key), exported to the runtime through snapdef::saved_look (hle/settings.cpp apply). Setting it
+// also clears the rows' own keys, so the whole bundle follows the Look.
 void refresh_look_defaults();   // below (needs the option tables)
 void set_look(const std::string& v) {
-  if (v == "original") st::set("gfx_look", "original");
-  else st::erase("gfx_look");
+  if ((v == "enhanced") == snapdef::kDefaultEnhanced) st::erase("gfx_look");
+  else st::set("gfx_look", v == "enhanced" ? "enhanced" : "original");
   int n = 0;
   const char* const* keys = snapdef::look_keys(&n);
   for (int i = 0; i < n; i++) st::erase(keys[i]);
@@ -256,21 +221,9 @@ std::string get_aa() { return snappic::aa_row(pic_cfg()); }
 void set_aa(const std::string& v) { pic_store(snappic::with_aa(pic_cfg(), v)); }
 std::string get_perf() { return snappic::perf_row(pic_cfg()); }
 void set_perf(const std::string& v) { pic_store(snappic::with_perf(pic_cfg(), v, pic_ctx())); }
-std::string note_rt_reflect() {   // the Experimental rows: why the ray traced path is not in use this session (the same text as the log line)
-  if (const char* w = snap_rt::ReflectionNotice()) return std::string("Fell back to the standard reflections: ") + w;
-  return "";
-}
-std::string note_rt_gi() {
-  if (const char* w = snap_rt::GiNotice()) return std::string("Fell back to the standard bounce light: ") + w;
-  const char* e = std::getenv("SNAP_RT_GI");
-  const char* s = std::getenv("SNAP_SSGI");
-  if (e && *e && std::atoi(e) != 0 && !(s && *s && std::atoi(s) != 0)) return "Needs the Bounce light row above to be On.";
-  return "";
-}
 std::string note_res() { return snappic::note_resolution(pic_cfg(), pic_ctx()); }
 std::string note_aa() { return snappic::note_aa(pic_cfg(), pic_ctx()); }
 std::string note_perf() { return snappic::note_perf(pic_cfg(), pic_ctx()); }
-std::string note_smaa() { return snappic::note_smaa(pic_cfg(), pic_ctx()); }
 std::string note_sharpen() { return snappic::note_sharpen(pic_cfg()); }
 Choices res_choices() {
   Choices c = {{"auto", snappic::auto_label(pic_cfg(), pic_ctx())}};
@@ -294,61 +247,6 @@ Choices aa_choices() {   // upscalers that are not installed are left out (the l
   return o;
 }
 Choices perf_choices() { return {{"off", "Off"}, {"quality", "Quality"}, {"balanced", "Balanced"}, {"performance", "Performance"}}; }
-
-// ---- quality presets. The preset is not stored: it is worked out from the eleven rows below, so changing any row by hand shows "Custom" and
-// setting the rows to a preset's values shows that preset. "" in the table = the row's default (the key is erased, the game's own behavior).
-// Normal is all defaults. Left out on purpose: draw distance and full-rate animation (photo scores unverified), the lighting preset and
-// upscaler rows (other workers), and the HDR/color rows (not quality).
-struct PresetKey { const char* key; const char* def; const char* vis = nullptr; };   // vis: the visual_defaults.h row the default comes from (follows the Look)
-const PresetKey kPresetKeys[] = {
-    {"gfx_render_scale", "auto"}, {"gfx_aa", "default"}, {"gfx_sharpen", "0.00", "SNAP_SHARPEN"}, {"gfx_aniso", "0", "SNAP_ANISO"}, {"gfx_lod_bias", "auto"},
-    {"gfx_shadow_res", "default"}, {"ssao_quality", "default"}, {"gfx_ssao_samples", "default"}, {"gfx_ssao_hbao", "default"},
-    {"gfx_pass_bloom", "default"}, {"gfx_pass_dof", "default"}, {"gfx_shadow_dist", "default"},
-};
-constexpr int kPresetKeyN = 12;
-struct PresetDef { const char* id; const char* label; const char* v[kPresetKeyN]; };
-const PresetDef kPresets[] = {
-    // Very Low draws at 0.5 (960 x 540). Sub-native scale used to lose the GPU device after the photo score screen: the album thumbnail
-    // readback copied a 240x200 guest region out of a 120x100 scaled image; transfers are render-scale aware since 2026-11-12 (nvn_xfer.cpp).
-    // The upscaler rows stay out of the presets (they need a backend DLL and pick their own scene scale).
-    // sharpening "0.00", not "": "" is the visual_defaults.h default, which is 0.30 in the Enhanced look
-    // "normal" (all defaults) is labeled Default: the Look row decides what that is (Enhanced from 2026-11-15, the game's own look with Original).
-    // Shadow distance (last column) doubles with the shadow resolution: the same shadow texels per meter as the game, over more ground.
-    {"verylow", "Very Low", {"0.50", "none", "0.00", "0", "1", "512", "", "4", "", "off", "off", ""}},
-    {"low", "Low", {"", "off", "0.00", "4", "", "", "", "8", "", "", "", ""}},
-    {"normal", "Default", {"", "", "", "", "", "", "", "", "", "", "", ""}},
-    {"high", "High", {"", "ssaa2,smaa", "0.30", "16", "", "2048", "high", "", "", "", "", "2"}},
-    {"ultra", "Ultra", {"2.00", "smaa", "0.30", "16", "", "4096", "ultra", "", "", "", "", "4"}},
-    {"maximum", "Maximum", {"4.00", "smaa", "0.50", "16", "", "8192", "ultra", "512", "32,128", "", "", "8"}},
-};
-const char* preset_def(int k) { return kPresetKeys[k].vis ? snapdef::def(kPresetKeys[k].vis) : kPresetKeys[k].def; }
-bool preset_eq(int k, const std::string& a, const std::string& b) {
-  if (a == b) return true;
-  if (k == 0 && (a == "auto" || b == "auto")) return false;   // Automatic and a typed 1.00 are different rows
-  if (k == 0 || k == 2) return std::fabs((float)std::atof(a.c_str()) - (float)std::atof(b.c_str())) < 1e-4f;
-  return false;
-}
-std::string get_preset() {
-  for (const PresetDef& p : kPresets) {
-    bool all = true;
-    for (int k = 0; k < kPresetKeyN && all; k++) {
-      const std::string want = p.v[k][0] ? p.v[k] : preset_def(k);
-      all = preset_eq(k, st::get(kPresetKeys[k].key, preset_def(k)), want);
-    }
-    if (all) return p.id;
-  }
-  return "custom";
-}
-void set_preset(const std::string& v) {
-  for (const PresetDef& p : kPresets) {
-    if (v != p.id) continue;
-    for (int k = 0; k < kPresetKeyN; k++) {
-      if (p.v[k][0]) st::set(kPresetKeys[k].key, p.v[k]);
-      else st::erase(kPresetKeys[k].key);
-    }
-    return;
-  }
-}
 // ---- graphics presets (hle/presets.h): worked out from the stored rows, never stored; Custom after any single change. The Look is set through set_look so its own
 // keys are cleared and the defaults table refreshed; the other rows are plain keys.
 const Opt* find_opt(const std::string& key);   // below
@@ -357,8 +255,7 @@ void set_profile(const std::string& v) {
   const int p = snappreset::from_id(v);
   if (p < 0) return;   // Custom is only ever shown
   snappreset::apply(p, [](const std::string& k, const std::string& val) {
-    if (k == "gfx_look") set_look(val.empty() ? "enhanced" : val);
-    else if (k.rfind("water_", 0) == 0) { if (const Opt* o = find_opt(k); o && o->set) o->set(val.empty() ? o->def : val); }   // live rows: also change what is drawn now
+    if (k == "gfx_look") set_look(val.empty() ? (snapdef::kDefaultEnhanced ? "enhanced" : "original") : val);
     else if (val.empty()) st::erase(k.c_str());
     else st::set(k.c_str(), val);
   }, pic_ctx());
@@ -369,12 +266,6 @@ std::string get_audio_out() {
 }
 void set_audio_out(const std::string& v) {
   snap_audio_set_output(v == "speakers" ? SNAP_AUDIO_OUT_SPEAKERS : v == "spatial" ? SNAP_AUDIO_OUT_SPATIAL : SNAP_AUDIO_OUT_STEREO, -1, -1);
-}
-// Dynamic range (night mode): live through the audio layer, remembered as "audio_range" ("full" = erased; exported as SNAP_AUDIO_RANGE at the next start)
-std::string get_audio_range() { const int r = snap_audio_get_range(); return r == SNAP_AUDIO_RANGE_NIGHT ? "night" : r == SNAP_AUDIO_RANGE_REDUCED ? "reduced" : "full"; }
-void set_audio_range(const std::string& v) {
-  if (v == "full") st::erase("audio_range"); else st::set("audio_range", v);
-  snap_audio_set_range(v == "night" ? SNAP_AUDIO_RANGE_NIGHT : v == "reduced" ? SNAP_AUDIO_RANGE_REDUCED : SNAP_AUDIO_RANGE_FULL);
 }
 // Output devices: enumerated on a worker thread at most every 10 s (COM), the last result is drawn. The stored value is the device's name.
 Choices audio_devices() {
@@ -430,23 +321,9 @@ std::vector<Opt>& graphics_opts() {
   static std::vector<Opt> v = {
       {"", "Picture quality", kSection, kLive, "", ""},
       {"gfx_profile", "Graphics preset", kChoice, kRestart,
-       "Sets the picture rows below together. Original: the game as it shipped. Balanced: the Enhanced look, made lighter. Enhanced: what a new install runs. Max: the highest quality; it needs a fast graphics card and CPU. Changing any single row afterwards shows Custom. Draw distance, frame generation, motion blur, HDR, color, the frame rate limit and vsync are not part of any preset.",
-       "enhanced", {{"original", "Original"}, {"balanced", "Balanced"}, {"enhanced", "Enhanced"}, {"max", "Max"}, {"custom", "Custom"}}, 0, 0, "", nullptr, get_profile, set_profile},
-      {"gfx_look", "Look", kChoice, kRestart,
-       "Enhanced is the look new installs start with: supersampling sized to your screen (2x at 1080p, 1.5x at 1440p, none extra at 4K) with SMAA, sharpening 0.30, 16x anisotropic filtering, sharper menu text, a PNG file for every photo and HD photos. "
-       "Original is the game as it shipped (its own FXAA, no sharpening or filtering, no PNG files, no HD photos). Picking one sets all of those together and clears your own choices for them; "
-       "you can still change any row afterwards. Photo scores are the same either way.",
-       "enhanced", {{"enhanced", "Enhanced"}, {"original", "Original"}}, 0, 0, "", "SNAP_VISUALS", get_look, set_look},
-      {"gfx_preset", "Detail preset", kChoice, kRestart,
-       "Sets the picture-quality rows below together: render scale, anti-aliasing, sharpening, anisotropic filtering, texture sharpness, shadow resolution and distance, and ambient occlusion. "
-       "Very Low: for really weak hardware (draws the 3D scene at half size, 960 x 540, then stretches it to the window; no anti-aliasing, no filtering, softer textures, 512 shadows, few occlusion samples). "
-       "Low: for weak or older graphics cards (1920 x 1080, the game's own FXAA, 4x filtering, fewer occlusion samples). Default: the Look row's own settings (Enhanced, or the game's own look with Original). "
-       "High: 2x supersampling, SMAA, 2048 shadows reaching 2x as far, High occlusion. Ultra: 2x scale, 4096 shadows at 4x distance, Ultra occlusion. "
-       "Maximum: 4x scale (7680 x 4320), 8192 shadows at 8x distance and the most occlusion samples. It will slow even a very fast graphics card and needs a lot of video memory. "
-       "In the course the costly rows are render scale, anti-aliasing, filtering and texture sharpness; shadow size only sharpens Pokemon shadows and the occlusion rows only act on the photo-select screen. "
-       "Changing any row by hand shows Custom. Draw distance and full-rate animation are not part of any preset.",
-       "normal",
-       {{"verylow", "Very Low"}, {"low", "Low"}, {"normal", "Default"}, {"high", "High"}, {"ultra", "Ultra"}, {"maximum", "Maximum"}, {"custom", "Custom"}}, 0, 0, "", nullptr, get_preset, set_preset},
+       "Sets the picture rows below together. Original: the game as it shipped (the default). Balanced: the Enhanced look, made lighter. Enhanced: supersampling sized to your screen with SMAA, sharpening, 16x filtering, sharper menu text, PNG copies and HD photos. "
+       "Max: Enhanced with the highest anti-aliasing and filtering; it needs a fast graphics card. Changing any single row afterwards shows Custom. Photo scores are the same with every preset.",
+       "original", {{"original", "Original"}, {"balanced", "Balanced"}, {"enhanced", "Enhanced"}, {"max", "Max"}, {"custom", "Custom"}}, 0, 0, "", nullptr, get_profile, set_profile},
       {"gfx_render_scale", "Internal resolution", kChoice, kLive,
        "How many pixels the 3D picture is drawn with, as a size over the game's own 1920 x 1080. Automatic lets the Look and the Anti-aliasing row decide (the Enhanced look draws it supersampled); "
        "a size sets it yourself. Higher is crisper and slower. Below 1920 x 1080 the scene is drawn smaller and stretched: blurrier, but much lighter for a weak graphics card. "
@@ -456,140 +333,17 @@ std::vector<Opt>& graphics_opts() {
        "Smooths jagged edges. FXAA is what the game ships with. SMAA keeps more detail. 2x supersampling draws at twice the window height first (capped at 3x the game's size): very sharp, and costs a lot of GPU time. The Enhanced look sizes it to your screen instead, so 4K stays smooth. "
        "DLAA, FSR and XeSS use an upscaler at full size; they appear when their files are installed (the launcher's Install upscalers button).",
        "default", {}, 0, 0, "", "SNAP_AA", get_aa, set_aa, aa_choices, "SNAP_AA", note_aa},
-      {"gfx_smaa_quality", "SMAA quality", kChoice, kLive,
-       "Only SMAA reads this. Low is the fastest and misses fine edges. Medium is a good balance. High is the default. Ultra catches the faintest edges and costs the most. Low and Medium skip diagonal and corner handling. Takes effect when SMAA is the anti-aliasing in use.",
-       "high", {{"low", "Low"}, {"medium", "Medium"}, {"high", "High"}, {"ultra", "Ultra"}}, 0, 0, "", "SNAP_SMAA_QUALITY", nullptr, nullptr, nullptr, nullptr, note_smaa},
       {"gfx_upscale_quality", "Performance scaling", kChoice, kRestart,
        "Draws fewer pixels and enlarges them with DLSS, FSR or XeSS, so a slower graphics card keeps up. Off draws at full size. Quality draws 1.5x fewer pixels per side, Balanced about 1.7x, Performance 2x. "
        "It needs an upscaler: picking one here switches Anti-aliasing to the best one you have installed. Photos stay at native size.",
        "off", {}, 0, 0, "", "SNAP_UPSCALE_QUALITY", get_perf, set_perf, perf_choices, nullptr, note_perf},
       {"gfx_sharpen", "Sharpening", kSlider, kLive,
        "A gentle sharpening pass after anti-aliasing. 0 is off. Too much makes edges look hard.", snapdef::def("SNAP_SHARPEN"), {}, 0.0f, 1.0f, "%.2f", "SNAP_SHARPEN", nullptr, nullptr, nullptr, "SNAP_SHARPEN", note_sharpen},
-      {"frame_generation", "Frame generation", kChoice, kRestart,
-       "AMD FSR frame generation shows an extra, computed frame between two real ones, so a 60 fps game looks like about 120 on a 120 Hz or faster screen. The menus and HUD are kept out of it. "
-       "It adds about one frame of delay, never touches photos or scoring, and turns itself off while the game runs under about 50 fps. It does not count toward the real frame rate in the Frame rate target row. If it ever fails it turns itself off for that session and says so under the options; to undo it, set Off here or remove SNAP_FRAMEGEN. "
-       "AMD FSR needs the files from the launcher's Upscalers entry (a one-time download you accept). NVIDIA DLSS needs an RTX 40 or 50 card and the Streamline files in the upscalers\\streamline folder.", "default",
-       {{"default", "Off"}, {"fsr", "AMD FSR"}, {"dlss", "NVIDIA DLSS"}}, 0, 0, "", "SNAP_FRAMEGEN"},
-      {"", "Textures and shadows", kSection, kLive, "", ""},
+      {"", "Textures", kSection, kLive, "", ""},
       {"gfx_aniso", "Anisotropic filtering", kChoice, kLive,
        "Keeps ground and walls sharp when you look at them from a shallow angle. The original game does not force any (Off keeps its own filtering); 16x costs almost nothing on a PC GPU.",
        snapdef::def("SNAP_ANISO"), {{"0", "Off (1x)"}, {"2", "2x"}, {"4", "4x"}, {"8", "8x"}, {"16", "16x"}}, 0, 0, "", "SNAP_ANISO", nullptr, nullptr, nullptr, "SNAP_ANISO"},
-      {"gfx_lod_bias", "Texture sharpness", kChoice, kLive,
-       "Picks which texture detail level is used. Automatic sharpens textures when the render scale is above 1 and leaves the game alone at 1. Sharper values can shimmer.",
-       "auto", {{"auto", "Automatic"}, {"-2", "Sharpest (-2.0)"}, {"-1.5", "-1.5"}, {"-1", "Sharper (-1.0)"}, {"-0.5", "A little sharper (-0.5)"}, {"0", "As the game ships (0)"},
-                {"0.25", "+0.25"}, {"0.5", "Softer (+0.5)"}, {"1", "Much softer (+1.0)"}, {"2", "Softest (+2.0)"}}, 0, 0, "", "SNAP_LOD_BIAS"},
-      {"gfx_shadow_res", "Shadow resolution", kChoice, kLive,
-       "Size of the moving shadow map. The game uses 1024. Higher gives crisper shadow edges and uses more video memory.", "default",
-       {{"512", "512 (fast, blocky shadows)"}, {"default", "1024 (the game's own)"}, {"2048", "2048"}, {"4096", "4096"}, {"8192", "8192 (very heavy)"}}, 0, 0, "", "SNAP_SHADOW_RES"},
-      // in kPresetKeys (2026-11-14): High/Ultra/Maximum double it with the shadow resolution, so shadow detail per meter stays the game's own
-      {"gfx_shadow_dist", "Shadow distance", kChoice, kLive,
-       "How far the moving shadows reach (runtime/nvn/nvn_draw.cpp ShadowDistanceOnBind). The same shadow map covers more ground, so shadows get softer; pair it with a higher shadow resolution. Costs no GPU time.", "default",
-       {{"default", "1x (the game's own)"}, {"1.5", "1.5x"}, {"2", "2x"}, {"3", "3x"}, {"4", "4x"}, {"6", "6x"}, {"8", "8x"}, {"12", "12x"}, {"16", "16x"}}, 0, 0, "", "SNAP_SHADOW_DISTANCE"},
-      {"contact_shadows", "Contact shadows", kChoice, kLive,
-       "Thin screen-space shadows where Pokemon and objects touch the ground, traced toward the sun (runtime/nvn/nvn_contact.cpp). Only frames with the sun's moving shadows get them. Off is the game's own look.", "default",
-       {{"default", "Off"}, {"1", "On"}}, 0, 0, "", "SNAP_CONTACT_SHADOWS", get_contact, set_contact},
-      // foliage and particle upgrades (runtime/nvn/nvn_foliage.cpp): display only, photos and their scores keep the game's own draw; restart to apply
-      {"foliage_aa", "Leaf edge smoothing", kChoice, kLive,
-       "Smooths the jagged edges of leaves and grass, which the game cuts out with a hard test that anti-aliasing cannot reach. Works best with Anti-aliasing or a render scale above 1. Photos are unchanged.", "default",
-       {{"default", "Off (the game's own)"}, {"1", "On"}}, 0, 0, "", "SNAP_FOLIAGE_AA"},
-      {"leaf_translucency", "Leaf translucency", kChoice, kLive,
-       "Sunlight glows through leaves when you look at them from the shade side. Off is the game's own look. Photos are unchanged.", "default",
-       {{"default", "Off (the game's own)"}, {"0.5", "Subtle"}, {"1", "Strong"}}, 0, 0, "", "SNAP_LEAF_TRANSLUCENCY"},
-      // image stability in motion (runtime/nvn/nvn_motionaa.cpp, docs/advanced-graphics-options.md): display only, photos keep the game's own draw; live
-      {"specular_aa", "Specular sparkle filter", kChoice, kLive,
-       "Calms the single-pixel glints that flicker on shiny or wet surfaces and Pokemon while the camera moves. Nothing is blurred. Photos are unchanged.", "default",
-       {{"default", "Off (the game's own)"}, {"1", "On"}}, 0, 0, "", "SNAP_SPECULAR_AA"},
-      {"gfx_pom", "Parallax detail", kChoice, kLive,
-       "Gives ground, rock and bark real depth: the surface shifts with your viewing angle and its crevices shade themselves (runtime/nvn/nvn_pom.cpp). Costs GPU time on the nearest terrain. Silhouettes, collision and photo scores are unchanged. Off is the game's own look.", "default",
-       {{"default", "Off (the game's own)"}, {"low", "Low"}, {"high", "High"}}, 0, 0, "", "SNAP_POM"},
-      {"soft_particles", "Soft particles", kChoice, kRestart,
-       "Dust, splashes and pollen fade out where they meet the ground and objects instead of cutting a hard line, and draw at full resolution. Photos are unchanged.", "default",
-       {{"default", "Off (the game's own)"}, {"1", "On"}}, 0, 0, "", "SNAP_SOFT_PARTICLES"},
-      // runtime/nvn/nvn_hdfx.cpp: the game's half-size and smaller effect targets grow toward the scene size; live (nvn_retarget.cpp)
-      {"gfx_hd_effects", "HD effects", kChoice, kLive,
-       "The sea, splashes, dust and glow are drawn at the scene's full resolution instead of half, so they stay sharp at 1440p and 4K. Photo scoring is unchanged.",
-       snapdef::def("SNAP_HD_EFFECTS"), {{"0", "Off (the game's own)"}, {"1", "On"}}, 0, 0, "", "SNAP_HD_EFFECTS", nullptr, nullptr, nullptr, "SNAP_HD_EFFECTS"},
-      // lens effects (runtime/nvn/nvn_lens_fx.cpp): display only, never in the photo or in anything photo scoring reads; restart to apply
-      {"gfx_bokeh_dof", "Zoom bokeh", kChoice, kLive,
-       "While you zoom, the background blurs into round bokeh like a telephoto lens, focused on what is under the reticle. The strength grows with the zoom and it is off when you are not zoomed. Photos stay sharp and scores are unchanged.", "default",
-       {{"default", "Off (the game's own)"}, {"0.6", "Light"}, {"1", "Medium"}, {"1.6", "Strong"}}, 0, 0, "", "SNAP_BOKEH_DOF"},
-      {"gfx_motion_blur", "Motion blur", kChoice, kLive,
-       "Blurs the picture along the camera's motion while the NEO-ONE moves or you turn, like a real shutter. Display only: photos stay sharp and scores are unchanged. Costs a little GPU time.", "default",
-       {{"default", "Off (the game's own)"}, {"0.5", "Light"}, {"1", "Medium"}, {"2", "Strong"}}, 0, 0, "", "SNAP_MOTION_BLUR"},
-      {"ssao_quality", "Ambient occlusion", kChoice, kLive,
-       "Soft contact shadows in corners and under objects. High and Ultra take more samples. The courses draw no ambient occlusion while you play (their contact shadows are baked in); the effect shows only on the photo-select screen, so this does not change the course view or its frame rate.", "default",
-       {{"default", "Default"}, {"high", "High (96 samples)"}, {"ultra", "Ultra (256 samples)"}}, 0, 0, "", "SNAP_SSAO_QUALITY"},
-      {"gfx_ssao_samples", "Occlusion samples", kChoice, kLive,
-       "How many samples the simple ambient-occlusion pass takes per pixel. Overrides the Ambient occlusion choice above. Like the row above, it only matters on the photo-select screen, not in the course. 512 is the most the game's pass holds.", "default",
-       {{"default", "Default (the game's own)"}, {"8", "8"}, {"16", "16"}, {"64", "64"}, {"128", "128"}, {"256", "256"}, {"512", "512"}}, 0, 0, "", "SNAP_SSAO_SAMPLES"},
-      {"gfx_ssao_hbao", "Horizon occlusion", kChoice, kLive,
-       "Directions and steps per direction for the horizon-based occlusion pass (used where the game selects it). More is smoother and costs more.", "default",
-       {{"default", "Default (the game's own)"}, {"12,48", "12 x 48"}, {"16,64", "16 x 64"}, {"24,96", "24 x 96"}, {"32,128", "32 x 128 (very heavy)"}}, 0, 0, "", "SNAP_SSAO_HBAO"},
-      {"gfx_pass_bloom", "Bloom", kChoice, kLive,
-       "The soft glow around bright areas. Off skips the bloom passes: no glow is added and the picture stays sharp. Saves a little GPU time.", "default",
-       {{"default", "On (the game's own)"}, {"off", "Off"}}, 0, 0, "", "SNAP_PASS_OFF"},
-      {"gfx_pass_dof", "Depth of field", kChoice, kLive,
-       "The blur the game puts on out-of-focus distance in some scenes. Off keeps the whole picture sharp.", "default",
-       {{"default", "On (the game's own)"}, {"off", "Off"}}, 0, 0, "", "SNAP_PASS_OFF"},
-      {"gfx_pass_grain", "Film grain", kChoice, kLive,
-       "The film-grain noise the game lays over the picture in some scenes. Off removes it.", "default",
-       {{"default", "On (the game's own)"}, {"off", "Off"}}, 0, 0, "", "SNAP_PASS_OFF"},
-      {"gfx_pass_aberration", "Chromatic aberration", kChoice, kLive,
-       "The red and blue color fringing at the screen edges in some scenes. Off removes it.", "default",
-       {{"default", "On (the game's own)"}, {"off", "Off"}}, 0, 0, "", "SNAP_PASS_OFF"},
-      {"gfx_lighting", "Lighting preset", kChoice, kLive,
-       "One switch for the whole lighting look. Enhanced: soft shadows that sharpen where they touch the ground (PCSS), a shadow map that follows your render resolution at twice the reach, ambient occlusion in corners and under objects, and clean contact shadows. Maximum adds a larger shadow map, four times the reach and a finer occlusion pass. The extra passes are skipped while a photo is taken, so scoring is untouched. The separate shadow and occlusion rows above still win over the preset.", "default",
-       {{"default", "Original"}, {"enhanced", "Enhanced"}, {"maximum", "Maximum"}}, 0, 0, "", "SNAP_LIGHTING"},
-      // Atmosphere effects (2026-11-15, runtime/nvn/nvn_atmos.cpp, docs/atmosphere.md): six display-only pre-tonemap effects, each off by default and skipped on photo frames
-      {"atmos_shafts", "Light shafts", kChoice, kLive,
-       "Soft sunbeams: sky seen through gaps in leaves and between trunks is smeared toward the sun into rays and added to the picture. Never in photos, so scores do not change.", "default",
-       {{"default", "Off"}, {"1", "On"}}, 0, 0, "", "SNAP_ATMOS_SHAFTS"},
-      {"atmos_fog", "Height fog", kChoice, kLive,
-       "Haze that gets thicker toward the ground and with distance, tinted by the sky color of the moment. Never in photos, so scores do not change.", "default",
-       {{"default", "Off"}, {"1", "On"}}, 0, 0, "", "SNAP_ATMOS_FOG"},
-      {"atmos_exposure", "Auto exposure", kChoice, kLive,
-       "Your eyes adjust: dark caves open up and bright beaches ease down over about a second. Never in photos, so scores do not change.", "default",
-       {{"default", "Off"}, {"1", "On"}}, 0, 0, "", "SNAP_ATMOS_EXPOSURE"},
-      {"atmos_bloom", "Soft glow", kChoice, kLive,
-       "A wide, soft glow around the brightest highlights, built from a chain of blurred copies of the picture. It is added on top of the game's own bloom and does not wash the picture out. Never in photos, so scores do not change.", "default",
-       {{"default", "Off"}, {"1", "On"}}, 0, 0, "", "SNAP_ATMOS_BLOOM"},
-      {"atmos_clouds", "Cloud shadows", kChoice, kLive,
-       "Slow cloud shadows drift across the ground and the water, darkening the surfaces they pass over. Never in photos, so scores do not change.", "default",
-       {{"default", "Off"}, {"1", "On"}}, 0, 0, "", "SNAP_ATMOS_CLOUDS"},
-      {"atmos_sky", "Sky gradient", kChoice, kLive,
-       "A warm glow around the sun's side of the sky, pale haze at the horizon and a deeper blue overhead. Never in photos, so scores do not change.", "default",
-       {{"default", "Off"}, {"1", "On"}}, 0, 0, "", "SNAP_ATMOS_SKY"},
-      // Water effects (runtime/nvn/nvn_ssr.cpp, docs/water-effects.md): live, display only, skipped on photo frames
-      {"water_ssr", "Water reflections", kChoice, kLive,
-       "The sea mirrors the shore, rocks and Pokemon around it (screen-space reflections). Where the screen has nothing to reflect, the game's own sky reflection stays. Never in photos, so scores do not change.", "default",
-       {{"default", "Off"}, {"1", "On"}}, 0, 0, "", "SNAP_WATER_SSR", get_water_ssr, set_water_ssr},
-      {"water_caustics", "Water caustics", kChoice, kLive,
-       "Rippling light patterns on shallow sea floors and the rocks below the waterline. Never in photos, so scores do not change.", "default",
-       {{"default", "Off"}, {"1", "On"}}, 0, 0, "", "SNAP_WATER_CAUSTICS", get_water_caustics, set_water_caustics},
-      {"water_foam", "Shoreline foam", kChoice, kLive,
-       "White foam where the water meets sand and rock, found from how deep the water is at each pixel. Never in photos, so scores do not change.", "default",
-       {{"default", "Off"}, {"1", "On"}}, 0, 0, "", "SNAP_WATER_FOAM", get_water_foam, set_water_foam},
-      {"water_ocean", "Ocean waves", kChoice, kLive,
-       "Rolling open-sea waves from a wave simulation on the GPU: the reflections follow the swell and whitecaps appear on the crests. Looks best with Water reflections on. Never in photos, so scores do not change.", "default",
-       {{"default", "Off"}, {"1", "On"}}, 0, 0, "", "SNAP_WATER_OCEAN", get_water_ocean, set_water_ocean},
-      {"gfx_bounce", "Bounce light", kChoice, kLive,
-       "Colored light that bounces off nearby surfaces: green from the grass onto a Pokemon's flank, warm from a rock onto the ground beside it. Display only; the photo itself is never changed. Costs a little GPU time.", "default",
-       {{"default", "Off"}, {"1", "On"}}, 0, 0, "", "SNAP_SSGI"},
-      {"", "Experimental", kSection, kLive, "", ""},
-      {"rt_reflect", "Ray traced water reflections", kChoice, kRestart,
-       "Water reflections that also trace rays into the scene, so things the screen cannot show (off screen or hidden) can still reflect. Needs a ray tracing graphics card and the Water reflections row On. Experimental: the gain is small on most views. Never in photos, so scores do not change.", "default",
-       {{"default", "Off"}, {"1", "On"}}, 0, 0, "", "SNAP_RT_REFLECT", nullptr, nullptr, nullptr, nullptr, note_rt_reflect},
-      {"rt_gi", "Ray traced bounce light", kChoice, kRestart,
-       "Bounce light gathered with rays instead of the screen, so geometry off screen or behind a surface can tint it. Needs a ray tracing graphics card and the Bounce light row On. Experimental: the difference is subtle and it costs about 0.7 ms more per frame at 1440p. Never in photos, so scores do not change.", "default",
-       {{"default", "Off"}, {"1", "On"}}, 0, 0, "", "SNAP_RT_GI", nullptr, nullptr, nullptr, nullptr, note_rt_gi},
-      {"rt_gi_rays", "Ray traced bounce light quality", kChoice, kRestart,
-       "Rays per pixel for the ray traced bounce light. More rays look less grainy and cost more: about 1.3 ms for one, 1.8 for two and 3.2 for four at 1440p.", "default",
-       {{"default", "1 ray (fastest)"}, {"2", "2 rays"}, {"4", "4 rays"}}, 0, 0, "", "SNAP_RT_GI_RAYS"},
-      {"", "Color", kSection, kLive, "", ""},
-      {"look", "Color look", kChoice, kLive,
-       "A color grade on the finished picture. Neutral leaves the game as shipped.", "neutral",
-       {{"neutral", "Neutral (as shipped)"}, {"vivid", "Vivid"}, {"warm", "Warm"}, {"cool", "Cool"}}, 0, 0, "", "SNAP_LOOK"},
-      {"look_intensity", "Look strength", kSlider, kLive, "How strongly the color look is applied. Has no effect while the look is Neutral.", "1.00", {}, 0.0f, 1.5f, "%.2f", "SNAP_LOOK"},
+      {"", "HDR", kSection, kLive, "", ""},
       // HDR mode (2026-11-14): was an on/off toggle that stored 1, which nvn_hdr.cpp reads as hdr10, so old saves keep working
       {"gfx_hdr", "HDR output", kChoice, kLive,
        "Sends a high-dynamic-range picture to an HDR monitor. Turn Windows HDR on first. On a normal monitor leave this off. scRGB (16-bit float) has far less banding than HDR10; if the display refuses it the game falls back to HDR10, then to SDR.", "0",
@@ -601,28 +355,6 @@ std::vector<Opt>& graphics_opts() {
         {"3000", "3000 nits"}, {"4000", "4000 nits"}}, 0, 0, "", "SNAP_HDR_PEAK"},
       {"gfx_hdr_paper", "HDR paper white", kSlider, kLive,
        "How bright ordinary white (menus, snow) is, in nits. Lower it if the picture feels too bright in a dark room.", "200", {}, 80.0f, 400.0f, "%.0f nits", "SNAP_HDR_PAPER"},
-      {"gfx_hdr_expand", "HDR highlights", kChoice, kLive,
-       "How far near-white scene pixels are lifted above paper white into HDR highlights (0 = none, 1 = up to the peak). Needs HDR on.", "0.30",
-       {{"0.00", "0"}, {"0.10", "0.1"}, {"0.20", "0.2"}, {"0.30", "0.3 (default)"}, {"0.40", "0.4"}, {"0.50", "0.5"}, {"0.60", "0.6"}, {"0.80", "0.8"}, {"1.00", "1"}}, 0, 0, "",
-       "SNAP_HDR_EXPAND"},
-      {"", "View", kSection, kLive, "", ""},
-      // Field of view row removed (owner 2026-11-12: "turn off fov, hide the option, stop working on it for now"; it changes photo
-      // scores). SNAP_FOV still works as a developer env switch, off by default.
-      {"gfx_distant_scenery", "Distant scenery", kChoice, kLive,
-       "Sharper far-away scenery and Pokemon: models keep their detailed versions farther out and are drawn farther out. High is 3 times the game's detail distance and 2 times its "
-       "draw distance, Ultra 8 and 4 times. Display only: spawns, Pokemon behavior and photo scoring keep the game's own picks. Costs some speed. The two rows below can push either one further.",
-       "off", {{"off", "Original"}, {"high", "High"}, {"ultra", "Ultra"}}, 0, 0, "", "SNAP_DISTANT_SCENERY"},
-      {"gfx_lod_dist", "Detail distance", kChoice, kLive,
-       "How far out scenery and Pokemon keep their detailed models. High is 3 times the game's distance, Max 8 times. Display only: photo scoring "
-       "keeps the game's own models. Costs some speed.",
-       "1", {{"1", "Original"}, {"3", "High"}, {"8", "Max"}}, 0, 0, "", "SNAP_LOD_DIST"},
-      {"gfx_lod_force0", "Always full detail", kToggle, kLive,
-       "Every model that is drawn uses its most detailed version at any distance. Costs speed.", "0", {}, 0, 0, "", "SNAP_LOD_FORCE0"},
-      {"gfx_draw_dist", "Draw distance", kSlider, kLive,
-       "Pushes out the distance where scenery and Pokemon stop being drawn (1 to 8, 1 is the game's own). May change photo scores, being tested.",
-       "1", {}, 1.0f, 8.0f, "%.1fx", "SNAP_DRAW_DIST"},
-      {"gfx_full_rate_anim", "Full-rate distant animation", kToggle, kLive,
-       "Far-away Pokemon animate every 2nd or 4th frame in the original. On animates them every frame: smoother, a little more CPU. May change photo scores, being tested.", "0", {}, 0, 0, "", "SNAP_FULL_RATE_ANIM"},
       {"", "Frame rate", kSection, kLive, "", ""},
       {"fps_target", "Frame rate target", kChoice, kLive,
        "How fast the game runs. Default is the game's own 60 FPS. 90, 120, 144, 165 and 240 run the game itself faster and need a fast CPU; the menus and dialogue keep their original speed. "
@@ -636,21 +368,6 @@ std::vector<Opt>& graphics_opts() {
        "On: no tearing (the default). Adaptive: tears only while below the refresh rate. Fast: no tearing and lower latency, renders extra frames. "
        "Off: lowest latency, may tear. The game's own frame pacing is unchanged.", "on",
        {{"on", "On"}, {"adaptive", "Adaptive"}, {"fast", "Fast"}, {"off", "Off"}}, 0, 0, "", "SNAP_VSYNC", get_vsync, set_vsync, nullptr, nullptr, vsync_note},
-      // runtime/nvn/nvn_vk.cpp (device setup), nvn_draw.cpp (library fast link), nvn_pipeline.cpp (background optimize); driver list: nvn_quirks.cpp
-      {"gfx_gpl", "Pipeline libraries", kChoice, kRestart,
-       "Experimental. A graphics pipeline the game needs before its shader cache is warm is linked from graphics pipeline libraries while the full version compiles in the "
-       "background. On the one GPU measured (NVIDIA RTX 4090) it did not reduce stutter and doubled the compile work, so Automatic is Off on every GPU for now; On is for testing. "
-       "Pictures, photos and scores are identical either way.", "default",
-       {{"default", "Automatic"}, {"on", "On"}, {"off", "Off"}}, 0, 0, "", "SNAP_GPL", nullptr, nullptr, nullptr, nullptr, gpl_note},
-      {"ui_smooth", "Smooth interface", kChoice, kLive,
-       "Above 60 FPS the menus and the frame and reticle over a Pokemon step 60 times a second, as the game does. On draws them every displayed frame, "
-       "moving a moving element a fraction of a step ahead along its own motion, with no added delay. Display only: the game, the score and your photos are unchanged. "
-       "Does nothing at 60 FPS.", "default",
-       {{"default", "On"}, {"0", "Off"}}, 0, 0, "", "SNAP_UI_SMOOTH", get_ui_smooth, set_ui_smooth},
-      // runtime/nvn/nvn_smoothcam.cpp (camera render interpolation; the swapchain and scene tracking are set up at start)
-      {"smooth_camera", "Smooth camera", kChoice, kRestart,
-       "On a screen faster than the game, the camera turns and pans on every refresh: each extra frame shows the newest game frame from a camera between the last two. Pokemon and the HUD still move at the game's rate. Adds about one frame of delay. Display only: the game, your photos and scores are unchanged. Not with frame generation or HDR output.", "default",
-       {{"default", "Off"}, {"1", "On"}}, 0, 0, "", "SNAP_SMOOTH_CAMERA"},
       {"fps_overlay", "Performance overlay", kChoice, kLive,
        "Off is the original game. FPS: the frame rate in a corner. Detailed adds frame time and a frame-time graph, 1% low, CPU and GPU time, "
        "render and output size, upscaler and anti-aliasing, frame cap and vsync. F3 cycles it (unless F3 is bound to a game button). "
@@ -681,10 +398,6 @@ std::vector<Opt>& display_opts() {
       {"hud_scale", "HUD scale", kChoice, kLive,
        "Makes the viewfinder HUD, menus and dialogue bigger on large screens. The 3D view and your photos are not changed. Auto is 100%: pick a size to scale. Crowded screens stay smaller so nothing leaves the picture.",
        "auto", {{"auto", "Auto (100%)"}, {"100", "100%"}, {"125", "125%"}, {"150", "150%"}, {"175", "175%"}, {"200", "200%"}}, 0, 0, "", "SNAP_HUD_SCALE", get_hud_scale, set_hud_scale},
-      {"", "Text", kSection, kLive, "", ""},
-      {"gfx_ui_font", "Menu text sharpness", kChoice, kRestart,
-       "The game's own menus and labels are drawn from a low-resolution letter sheet. Higher draws the letters sharper on large screens, at the same size and position. Automatic uses 2x when the game window is 1440 lines tall or more.", "default",
-       {{"default", default_label("SNAP_UI_FONT_SCALE")}, {"auto", "Automatic (2x at 1440p and above)"}, {"1", "Off (as the game ships)"}, {"2", "Sharper (2x)"}, {"3", "Sharper (3x)"}, {"4", "Sharpest (4x)"}}, 0, 0, "", "SNAP_UI_FONT_SCALE", nullptr, nullptr, nullptr, "SNAP_UI_FONT_SCALE"},
       {"", "Controller", kSection, kLive, "", ""},
       {"button_icons", "Button icons", kChoice, kLive,
        "Which button pictures the game's prompts show. Automatic shows key caps while no controller is connected or the last input came from the keyboard or mouse, and follows the controller otherwise (PlayStation, Xbox, Switch Pro). The picture is the button you press with your current controls, so a remapped button shows its new picture. Menus and hints change at once. Cosmetic only.", "auto",
@@ -730,47 +443,15 @@ std::vector<Opt>& photo_opts() {
        "Where the PNG files go. Empty uses %APPDATA%\\SnapRecomp\\photos. The folder is created when the first photo is saved.", ""},
       {"hd_photos", "HD photos", kToggle, kRestart,
        "With a render scale or upscaler at 4K, photo select and the album show each photo at 2160x1440 instead of the game's small copy. The game's own photo, save and scoring are unchanged. Uses more disk (about 1 to 2 MB per saved photo, in the save folder's photos_hd) and more GPU memory (up to 256 MB).", snapdef::def("SNAP_HD_PHOTOS"), {}, 0, 1, "%.2f", nullptr, nullptr, nullptr, nullptr, "SNAP_HD_PHOTOS"},
-      // runtime/nvn/nvn_hdphoto.cpp (SNAP_HIRES_PHOTOS), read at start; opt-in
-      {"hires_photos", "Full-size photo PNGs", kToggle, kRestart,
-       "With HD photos on, each photo the game saves to the album is also written as a lossless PNG at the full render height in the photo's 3:2 shape (4860x3240 with Enhanced at 4K), named like its HD copy in the save folder's photos_hd. The game's photo, its save and scoring are unchanged. About 20 to 30 MB per photo.", "0", {}, 0, 0, "", "SNAP_HIRES_PHOTOS"},
-      // runtime/nvn/nvn_hdrphoto.cpp (SNAP_HDR_PHOTOS), read at start; opt-in
-      {"hdr_photos", "HDR photo copies", kToggle, kRestart,
-       "Needs HDR output (Graphics tab). Each HD photo copy and each screenshot is also written as a 16-bit HDR PNG (PQ, BT.2020, with brightness data) next to the normal file. It rebuilds the bright parts from the normal picture the same way the HDR display does; it does not record the scene's real light. With HDR output off nothing is written. The game's photo, its save and scoring are unchanged.", "0", {}, 0, 0, "", "SNAP_HDR_PHOTOS"},      {"", "Expedition", kSection, kLive, "", ""},
-      {"neo_speed", "NEO-ONE speed", kSlider, kRestart,
-       "How fast the NEO-ONE rides through a course (0.5 to 3, 1 is the game's own). The ride is shorter or longer, so you see less or more of each scene; Pokemon behave as before. Photos and scoring are not changed.",
-       "1", {}, 0.5f, 3.0f, "%.2fx", "SNAP_NEO_SPEED"},
-      {"film", "Photos per expedition", kChoice, kRestart,
-       "How many photos you can take before the expedition ends. The game gives 72 on most courses. Photo selection lists every shot you took.", "default",
-       {{"default", "Game's own (72)"}, {"100", "100"}, {"150", "150"}, {"200", "200"}, {"300", "300"}, {"500", "500"}}, 0, 0, "", "SNAP_FILM"},
       // runtime/nvn/nvn_shot.cpp reads both keys at each shot (SNAP_SHOT_DIR / SNAP_SHOT_HUD win when set)
       {"", "Screenshots", kSection, kLive, "", ""},
       {"shot_dir", "Screenshot folder", kPath, kLive,
        "F12 (or View + R3 on a controller) saves a lossless PNG of the frame at the full render size, before it is scaled to your screen: 5760x3240 with Enhanced at 4K. Empty uses Pictures\\Snap Recomp. The folder is created with the first shot.", "", {}, 0, 0, "", "SNAP_SHOT_DIR"},
       {"shot_hud", "Include the HUD", kToggle, kLive,
        "Off saves the 3D scene without the game's HUD (the HUD stays on screen). On saves the frame as shown. Menus and loading screens are always saved as shown.", "0", {}, 0, 0, "", "SNAP_SHOT_HUD"},
-      {"", "Free camera", kSection, kLive, "", ""},
-      {"freecam", "Free camera", kToggle, kRestart,
-       "During a ride, F6 (or both stick clicks on a controller) lets you fly the camera anywhere while the NEO-ONE waits on its rail. WASD and the mouse, or both sticks. Space and C go up and down, Shift is fast, mouse wheel changes speed, Z and X (or ZL and ZR) zoom, F9 (or Y) saves a clean PNG with no HUD. The photo shutter is off while it is on, so no photo can be scored from an off-rail angle. Press F6 again to go back to the ride.", "1", {}, 0, 0, "", "SNAP_FREECAM"},
-      {"freecam_freeze", "Freeze the world in free camera", kToggle, kRestart,
-       "Starts every free camera with the Pokemon and the scene stopped, for still shots. F7 (or X on a controller) switches it while flying. Off keeps everything moving.", "0", {}, 0, 0, "", "SNAP_FREECAM_FREEZE"},
       {"", "Skips", kSection, kLive, "", ""},
-      {"skip_cutscenes", "Skip dialogue", kToggle, kRestart,
-       "Presses A for you whenever a cutscene or professor dialogue box is waiting, so the lines go by without button presses. Choices are not answered for you. Story progress is not changed.", "0", {}, 0, 0, "", "SNAP_SKIP_CUTSCENES"},
       {"skip_course_intro", "Skip course intro", kToggle, kRestart,
        "Plays the fixed fly-over at the start of every course about 8 times faster, so the ride starts after a second or two. Rides, Pokemon and photo scores are not changed.", "0", {}, 0, 0, "", "SNAP_SKIP_INTRO"},
-      // opt-in, off by default (runtime/nvn/nvn_shiny.cpp reads the switches once at start); settings.cpp turns the key into
-      // SNAP_SHINY=1 + SNAP_SHINY_ODDS=<n>. Needs the shiny pack (scripts/hd/make_shiny_pack.py). No forced/test choice here.
-      {"shiny", "Shiny Pokemon", kChoice, kRestart,
-       "Very rarely, a Pokemon appears in its shiny colors. Cosmetic only; photo scores are unchanged. Needs the shiny texture pack.", "default",
-       {{"default", "Off"}, {"4096", "Rare (1 in 4096)"}, {"512", "Common (1 in 512)"}}, 0, 0, "", "SNAP_SHINY"},
-      {"", "Spawn randomizer", kSection, kLive, "", ""},
-      // opt-in, off by default. The game files are untouched: scripts/mods/make_spawn_randomizer.py (run by host\play.ps1 at start,
-      // or by hand) writes the "spawn-randomizer" mod pack from these two keys; see docs/spawn-randomizer.md.
-      {"spawn_rand", "Spawn randomizer", kChoice, kRestart,
-       "Shuffles which Pokemon appear at the spawn points of each course, from the seed below. Within course reuses a course's own Pokemon; All courses can put any Pokemon anywhere. Story and scripted Pokemon stay where they are. Photo scores work as usual. The pack is built when the game is started with host\\play.ps1, or by running scripts\\mods\\make_spawn_randomizer.py.", "default",
-       {{"default", "Off"}, {"within", "Within course"}, {"all", "All courses"}}, 0, 0, "", "SNAP_SPAWN_RAND"},
-      {"spawn_seed", "Randomizer seed", kPath, kRestart,
-       "Any text. The same seed and mode give the same course layouts on every PC, so you can share it. Empty uses the seed \"snap\".", ""},
   };
   return v;
 }
@@ -786,12 +467,6 @@ std::vector<Opt>& audio_opts() {
       {"audio_latency", "Audio latency", kChoice, kRestart,
        "Normal suits most PCs. Low gives the shortest delay between the game and your speakers but needs a free CPU. Safe uses a bigger buffer: pick it if you hear crackle or dropouts, or use Bluetooth.",
        "normal", {{"low", "Low"}, {"normal", "Normal"}, {"safe", "Safe (fewer dropouts)"}}},
-      {"audio_resampler", "Sample-rate conversion", kChoice, kRestart,
-       "The game's sound is 48 kHz. If your device runs at 44.1 or 96 kHz, Windows converts it (Windows default). Sinc uses the game's own high-quality converter, clean up to 20 kHz; Linear is lighter and a little duller. No effect on 48 kHz devices.",
-       "system", {{"system", "Windows default"}, {"sinc", "High quality (sinc)"}, {"linear", "Linear"}}},
-      {"audio_range", "Dynamic range", kChoice, kLive,
-       "Full is the game's own mix. Reduced narrows the gap between loud and quiet a little. Night mode narrows it a lot, so quiet sounds stay audible and loud ones do not wake the house.",
-       "full", {{"full", "Full"}, {"reduced", "Reduced"}, {"night", "Night mode"}}, 0, 0, "", "SNAP_AUDIO_RANGE", get_audio_range, set_audio_range},
   };
   return v;
 }

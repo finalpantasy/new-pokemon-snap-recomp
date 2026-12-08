@@ -2,8 +2,8 @@
 // The visual settings whose defaults can differ from the original game, in ONE table (project code, ours).
 //
 // Each row has two values: the original game's ("original") and this port's extras ("enhanced"). kDefaultEnhanced picks which column is
-// the default when nothing is set. The owner chose the original look on 2026-11-13, then (2026-11-15) the Enhanced look for new installs:
-// a player with no saved choice gets the enhanced column, a saved choice (any row's own key, or the Look row) always wins. The F1 and in-game
+// the default when nothing is set. The owner chose the original look on 2026-11-13, then (2026-11-15) the Enhanced look for new installs, then the
+// option audit (2026-12-08) went back to the original look: a player with no saved choice gets the default column, a saved choice (any row's own key, or the Look row) always wins. The F1 and in-game
 // "Look: Enhanced / Original" row stores settings key gfx_look, which settings.cpp exports as SNAP_VISUALS, and clears the rows' own keys.
 // SNAP_VISUALS=original|enhanced overrides the choice for one run (all rows at once). (It was SNAP_PROFILE until 2026-11-13, which
 // clashed with the save-profile name read by hle_config.cpp; SNAP_PROFILE now means only the save profile.) A value set on its own (env var, or a saved F1 menu
@@ -18,7 +18,8 @@
 #include <cstring>
 
 namespace snapdef {
-constexpr bool kDefaultEnhanced = true;   // the one flip: true = ssaa2+smaa, CAS 0.3, 16x aniso, font supersampling, PNG export, HD photos by default (owner 2026-11-15)
+constexpr bool kDefaultEnhanced = false;  // the one flip: true = ssaa2+smaa, CAS 0.3, 16x aniso, font supersampling, PNG export, HD photos by default (owner 2026-11-15);
+                                           // false again since the option audit (2026-12-08, docs/option-audit.md): back to basics, a new install runs the game as shipped
 
 struct Def {
   const char* key;        // env var name (the settings layer exports the F1 menu choice under this name)

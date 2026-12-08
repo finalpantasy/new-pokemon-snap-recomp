@@ -11,7 +11,8 @@ void load();                                   // after profiles::startup: picks
 bool safe_mode();                              // SNAP_SAFE_MODE=1 (--safe-mode, the launcher's safe-mode button, docs/safe-mode.md): the saved settings are ignored and never rewritten for this run
 void apply(bool env = false);                  // live input settings; with env also the env-var mods (only when unset), at startup only
 void forget_exported_env();                    // restart: drop the env vars this layer exported
-std::string get(const std::string& key, const std::string& def = "");
+std::string get(const std::string& key, const std::string& def = "");   // a retired key (is_retired) always returns def
+bool is_retired(const std::string& key);       // option audit 2026-12-08 (docs/option-audit.md): the key left every menu and its saved value is ignored
 void set(const std::string& key, const std::string& value);   // saves at once (atomic)
 bool get_bool(const std::string& key, bool def);
 float get_float(const std::string& key, float def);

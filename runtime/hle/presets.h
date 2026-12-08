@@ -6,14 +6,11 @@
 // "" in the table means the key is erased (the row's own default). Pure functions with get/put callbacks, so tests/hle/picture_rows_test.cpp can check every
 // preset and the launcher and the F1 menu use one table.
 //
-//   Original    the game as it shipped: Look Original (its own FXAA, no extras), nothing added.
+//   Original    the game as it shipped and what a new install runs: Look Original (its own FXAA, no extras), nothing added.
 //   Balanced    the Enhanced look made lighter: SMAA (or the best installed upscaler at Quality), 8x filtering, medium SMAA, nothing extra.
-//   Enhanced    what a new install runs: every row at its default under the Enhanced look (supersampling sized to the screen with SMAA, sharpening, 16x filtering...).
-//   Max         everything committed turned up: DLAA when DLSS is installed (else 2x supersampling + SMAA), the Maximum lighting preset, Ultra SMAA and occlusion,
-//               leaf and particle upgrades, light bokeh, the atmosphere effects (light shafts, height fog, auto exposure, soft glow), the water effects (reflections,
-//               caustics, shoreline foam), bounce light, 120 fps.
-// Left out on purpose: draw distance and full-rate animation (photo scores unverified), frame generation, motion blur, HDR and color, the frame rate limit, vsync.
-// Effects that are not committed yet join Max when they are (docs/presets.md lists them).
+//   Enhanced    every row at its default under the Enhanced look (supersampling sized to the screen with SMAA, sharpening, 16x filtering, PNG copies, HD photos).
+//   Max         the Enhanced look turned up: DLAA when DLSS is installed (else 2x supersampling + SMAA), Ultra SMAA, 16x filtering.
+// Left out on purpose: the frame rate target, HDR, the frame rate limit and vsync. The effect rows Max used to set were removed by the option audit (2026-12-08).
 #pragma once
 #include <cmath>
 #include <cstdlib>
@@ -32,8 +29,11 @@ inline int from_id(const std::string& s) { for (int p = 0; p < kCount; p++) if (
 struct Row { const char* key; const char* v[kCount]; };   // Original, Balanced, Enhanced, Max; "" = erased
 // gfx_look comes first: the F1 menu and the launcher clear the Look's own keys when it is set, then the rows below are written.
 inline const Row* rows(int* n) {
+  // Option audit (2026-12-08, docs/option-audit.md): the effect rows Max used to turn on (lighting, foliage, particles, bokeh, occlusion, atmosphere, water,
+  // bounce light) left the menus and their saved keys are ignored, so Max is the Enhanced look at its highest anti-aliasing and filtering, nothing added.
+  // gfx_look is written explicitly; norm() turns the build's default Look into the erased key, so the table holds whichever default visual_defaults.h picks.
   static const Row t[] = {
-      {"gfx_look", {"original", "", "", ""}},
+      {"gfx_look", {"original", "enhanced", "enhanced", "enhanced"}},
       {"gfx_render_scale", {"", "", "", ""}},
       {"gfx_sharpen", {"", "", "", ""}},
       {"gfx_aniso", {"", "8", "", "16"}},
@@ -41,21 +41,6 @@ inline const Row* rows(int* n) {
       {"photo_export", {"", "", "", ""}},
       {"hd_photos", {"", "", "", ""}},
       {"gfx_smaa_quality", {"", "medium", "", "ultra"}},
-      {"gfx_lighting", {"", "", "", "maximum"}},
-      {"fps_target", {"", "", "", "120"}},
-      {"foliage_aa", {"", "", "", "1"}},
-      {"leaf_translucency", {"", "", "", "0.5"}},
-      {"soft_particles", {"", "", "", "1"}},
-      {"gfx_bokeh_dof", {"", "", "", "0.6"}},
-      {"ssao_quality", {"", "", "", "ultra"}},
-      {"atmos_shafts", {"", "", "", "1"}},
-      {"atmos_fog", {"", "", "", "1"}},
-      {"atmos_exposure", {"", "", "", "1"}},
-      {"atmos_bloom", {"", "", "", "1"}},
-      {"water_ssr", {"", "", "", "1"}},
-      {"water_caustics", {"", "", "", "1"}},
-      {"water_foam", {"", "", "", "1"}},
-      {"gfx_bounce", {"", "", "", "1"}},
   };
   *n = (int)(sizeof t / sizeof t[0]);
   return t;
@@ -80,6 +65,7 @@ using Put = std::function<void(const std::string&, const std::string&)>;       /
 // A stored value as the table writes it: the row defaults ("default", "auto", "off" upscaler, "native") are the erased key.
 inline std::string norm(const std::string& key, const std::string& v) {
   if (v == "default") return "";
+  if (key == "gfx_look" && v == (snapdef::kDefaultEnhanced ? "enhanced" : "original")) return "";
   if (key == "gfx_render_scale" && v == "auto") return "";
   if (key == "gfx_smaa_quality" && v == "high") return "";
   if (key == "gfx_upscaler" && v == "off") return "";
@@ -97,7 +83,7 @@ inline void apply(int p, const Put& put, const snappic::Ctx& x) {
   if (p < 0 || p >= kCount) return;
   int n = 0;
   const Row* t = rows(&n);
-  for (int i = 0; i < n; i++) put(t[i].key, t[i].v[p]);
+  for (int i = 0; i < n; i++) put(t[i].key, norm(t[i].key, t[i].v[p]));
   const snappic::Cfg c = picture_for(p, x);
   put("gfx_aa", c.aa);
   put("gfx_upscaler", c.upscaler);
@@ -111,7 +97,7 @@ inline int detect(const Get& get) {
   const Row* t = rows(&n);
   for (int p = 0; p < kCount; p++) {
     bool all = true;
-    for (int i = 0; i < n && all; i++) all = same(norm(t[i].key, get(t[i].key)), t[i].v[p]);
+    for (int i = 0; i < n && all; i++) all = same(norm(t[i].key, get(t[i].key)), norm(t[i].key, t[i].v[p]));
     if (!all) continue;
     const std::string a = norm("gfx_aa", get("gfx_aa")), u = norm("gfx_upscaler", get("gfx_upscaler")), q = norm("gfx_upscale_quality", get("gfx_upscale_quality"));
     for (int m = 0; m < 8; m++) {
