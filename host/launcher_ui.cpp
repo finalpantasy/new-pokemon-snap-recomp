@@ -128,7 +128,7 @@ struct JsonFile {
 
 // ---------------------------------------------------------------------------------------------------------------- settings model
 enum Store { S_CFG, S_WIN, S_AUD, S_BAK };   // S_BAK: backup.json in the data folder (the profile backups, runtime/hle/sync_backup.h)
-enum Kind { K_CHOICE, K_PRESET, K_ACTION, K_LOOK, K_PACING, K_AA, K_PERF, K_PROFILE, K_DEVICE, K_INFO };   // K_INFO: a read-only row (label and a line of text in cur), e.g. the key bindings summary   // K_PRESET / K_LOOK / K_PACING / K_AA / K_PERF / K_PROFILE are worked out from or write several stored values
+enum Kind { K_CHOICE, K_ACTION, K_LOOK, K_PACING, K_AA, K_PERF, K_PROFILE, K_DEVICE, K_INFO };   // K_INFO: a read-only row (label and a line of text in cur), e.g. the key bindings summary   // K_LOOK / K_PACING / K_AA / K_PERF / K_PROFILE are worked out from or write several stored values
 enum Enc { E_STR, E_INT, E_VOL, E_BOOL };   // how a window.json / audio.json value is stored
 
 struct Ch {
@@ -159,34 +159,6 @@ struct ModPack {
   bool enabled = false;
   bool zip = false;   // <id>.zip in the mods folder rather than a folder
 };
-
-// The quality preset is not stored; it is worked out from these rows (the same table and values as runtime/ui/ui_options.cpp: keep them in step).
-struct PresetKey { const char* key; const char* def; };
-const PresetKey kPresetKeys[] = {
-    {"gfx_render_scale", "auto"}, {"gfx_aa", "default"}, {"gfx_sharpen", nullptr}, {"gfx_aniso", nullptr}, {"gfx_lod_bias", "auto"},
-    {"gfx_shadow_res", "default"}, {"ssao_quality", "default"}, {"gfx_ssao_samples", "default"}, {"gfx_ssao_hbao", "default"},
-    {"gfx_pass_bloom", "default"}, {"gfx_pass_dof", "default"}, {"gfx_shadow_dist", "default"},
-};
-constexpr int kPresetKeyN = 12;
-struct PresetDef { const char* id; const char* label; const char* v[kPresetKeyN]; };
-const PresetDef kPresets[] = {
-    {"verylow", "Very Low", {"0.50", "none", "0.00", "0", "1", "512", "", "4", "", "off", "off", ""}},
-    {"low", "Low", {"", "off", "0.00", "4", "", "", "", "8", "", "", "", ""}},
-    {"normal", "Default", {"", "", "", "", "", "", "", "", "", "", "", ""}},
-    {"high", "High", {"", "ssaa2,smaa", "0.30", "16", "", "2048", "high", "", "", "", "", "2"}},
-    {"ultra", "Ultra", {"2.00", "smaa", "0.30", "16", "", "4096", "ultra", "", "", "", "", "4"}},
-    {"maximum", "Maximum", {"4.00", "smaa", "0.50", "16", "", "8192", "ultra", "512", "32,128", "", "", "8"}},
-};
-std::string preset_def(int k) {
-  if (kPresetKeys[k].def) return kPresetKeys[k].def;
-  return k == 2 ? snapdef::def("SNAP_SHARPEN") : snapdef::def("SNAP_ANISO");
-}
-bool preset_eq(int k, const std::string& a, const std::string& b) {
-  if (a == b) return true;
-  if (k == 0 && (a == "auto" || b == "auto")) return false;   // Automatic and a typed 1.00 are different rows
-  if (k == 0 || k == 2) return std::fabs((float)std::atof(a.c_str()) - (float)std::atof(b.c_str())) < 1e-4f;
-  return false;
-}
 
 // ---------------------------------------------------------------------------------------------------------------- launcher state
 struct G {
@@ -390,29 +362,6 @@ std::string num_text(double v, Enc e) {
   return b;
 }
 
-std::string get_preset() {
-  for (const PresetDef& p : kPresets) {
-    bool all = true;
-    for (int k = 0; k < kPresetKeyN && all; ++k) {
-      const std::string want = p.v[k][0] ? std::string(p.v[k]) : preset_def(k);
-      all = preset_eq(k, g.cfg.get(kPresetKeys[k].key, preset_def(k)), want);
-    }
-    if (all) return p.id;
-  }
-  return "custom";
-}
-void set_preset(const std::string& v) {
-  for (const PresetDef& p : kPresets) {
-    if (v != p.id) continue;
-    for (int k = 0; k < kPresetKeyN; ++k) {
-      if (p.v[k][0]) g.cfg.set(kPresetKeys[k].key, p.v[k]);
-      else g.cfg.erase(kPresetKeys[k].key);
-    }
-    g.cfg.save();
-    return;
-  }
-}
-
 // The Device row (host/steamdeck.h, docs/steam-deck.md): "steamdeck" writes the whole Steam Deck table, "desktop" erases it again. The row shows
 // Steam Deck only while every value of the table is stored, so changing any one of them afterwards shows Desktop.
 std::string get_device() {
@@ -564,7 +513,6 @@ std::string read_value(const Item& it) {
   if (it.kind == K_DEVICE) return get_device();
   if (it.kind == K_AA) return snappic::aa_row(pic_cfg());
   if (it.kind == K_PERF) return snappic::perf_row(pic_cfg());
-  if (it.kind == K_PRESET) return get_preset();
   if (it.kind == K_LOOK) return get_look();
   if (it.kind == K_PACING) return get_pacing();
   if (it.store == S_CFG) {
@@ -587,7 +535,6 @@ void write_value(Item& it, const std::string& val) {
   if (it.kind == K_DEVICE) { set_device(val); return; }
   if (it.kind == K_AA) { pic_store(snappic::with_aa(pic_cfg(), val)); return; }
   if (it.kind == K_PERF) { pic_store(snappic::with_perf(pic_cfg(), val, pic_ctx())); return; }
-  if (it.kind == K_PRESET) { set_preset(val); return; }
   if (it.kind == K_LOOK) { set_look(val); return; }
   if (it.kind == K_PACING) { set_pacing(val); return; }
   const std::string v = (it.key == "gfx_render_scale" && val == "fit") ? fit_scale() : val;
@@ -786,7 +733,6 @@ void cycle(Item& it, int dir) {
 void reset_page(Page& p) {
   for (Item& it : p.items) {
     if (it.kind == K_ACTION || it.kind == K_PROFILE || it.kind == K_DEVICE || it.kind == K_INFO) continue;   // the Graphics preset is worked out from the rows reset below
-    if (it.kind == K_PRESET) { set_preset("normal"); continue; }
     if (it.kind == K_AA) { g.cfg.erase("gfx_aa"); g.cfg.erase("gfx_upscaler"); g.cfg.erase("gfx_upscale_quality"); continue; }
     if (it.kind == K_PERF) { g.cfg.erase("gfx_upscale_quality"); if (g.cfg.get("gfx_upscaler", "") == "dlss") g.cfg.set("gfx_upscaler", "dlaa"); continue; }
     if (it.kind == K_LOOK) { set_look(it.def); continue; }

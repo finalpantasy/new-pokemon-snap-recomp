@@ -29,8 +29,6 @@ inline const std::vector<Kv>& cfg() {
       {"gfx_smaa_quality", "medium"},
       {"gfx_aniso", "4"},
       {"gfx_sharpen", "0.00"},
-      {"ssao_quality", "default"},
-      {"gfx_bounce", "default"},
       {"hud_scale", "150"},           // larger HUD text
       {"gfx_ui_font", "2"},           // sharper menu letters at the bigger size
       {"gfx_ultrawide", "off"},

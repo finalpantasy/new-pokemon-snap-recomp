@@ -76,7 +76,9 @@ if ($Stage -in 'All','Export') {
 
 if ($Stage -in 'All','Reconcile') {
   $py = Join-Path $root 'scripts\reconcile_functions.py'
-  $p = Start-Process -FilePath python -PassThru -NoNewWindow -ArgumentList @('-I', "`"$py`"", '--root', "`"$root`"", '--project', $Project, '--out', "`"$MapsDir`"")
+  $pyExe = Join-Path $root 'tools\venv-recomp\Scripts\python.exe'   # the project's venv; PATH python only when the venv is missing
+  if (-not (Test-Path $pyExe)) { $pyExe = 'python' }
+  $p = Start-Process -FilePath $pyExe -PassThru -NoNewWindow -ArgumentList @('-I', "`"$py`"", '--root', "`"$root`"", '--project', $Project, '--out', "`"$MapsDir`"")
   $null = $p.Handle
   try { $p.PriorityClass = 'BelowNormal' } catch {}
   if (-not $p.WaitForExit(30 * 60000)) { taskkill /PID $p.Id /T /F | Out-Null; Write-Host 'reconcile timeout'; exit -1 }
