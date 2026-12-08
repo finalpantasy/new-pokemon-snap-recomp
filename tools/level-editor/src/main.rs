@@ -1286,7 +1286,13 @@ fn main() {
             let mut ed = app::EditorApp::new(data);
             let t = std::time::Instant::now();
             let m = ed.build_remake(&p, &dir)?;
-            Ok(format!("{m}\nbuilt in {:.1} s", t.elapsed().as_secs_f32()))
+            let secs = t.elapsed().as_secs_f32();
+            if let Some(out) = &args.shot {
+                // the course as built (rail laid, Pokémon placed) with the report in the Remake a course panel
+                ed.show_remake(file, &p, m.clone());
+                headless::shot(&mut ed, out, args.size.0, args.size.1, 4)?;
+            }
+            Ok(format!("{m}\nbuilt in {secs:.1} s"))
         });
         match r {
             Ok(m) => println!("{m}"),

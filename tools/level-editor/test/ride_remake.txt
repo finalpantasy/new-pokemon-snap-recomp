@@ -15,8 +15,8 @@ wait ride>=15 timeout=60
 @f0 30 shot=10
 wait ride>=30 timeout=60
 @f0 30 shot=10
-repeat @f90 @f6000 120 4 A
-wait film<=62 timeout=120
+repeat @f90 @f6000 120 12 A
+wait film<=66 timeout=150
 wait ride>=60 timeout=120
 @f0 30 shot=10
 wait ride>=85 timeout=120

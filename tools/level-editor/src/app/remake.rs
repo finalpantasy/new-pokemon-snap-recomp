@@ -353,6 +353,14 @@ impl Default for RemakeForm {
 }
 
 impl EditorApp {
+    /// Shows a finished build in the Remake a course panel (used by `--project ... --shot`).
+    pub fn show_remake(&mut self, path: &Path, p: &Project, report: String) {
+        self.remake.path = path.display().to_string();
+        self.remake.project = p.clone();
+        self.remake.drawn = p.rail.points.clone();
+        self.remake.report = report;
+    }
+
     /// Draw rail tool: adds a point above the clicked ground.
     pub(super) fn rail_click(&mut self, at: Vec3) {
         let p = at + Vec3::Y * self.remake.lift;
@@ -423,7 +431,7 @@ impl EditorApp {
 
     /// The "Remake a course" panel: open, save and build a remake project.
     pub(super) fn remake_ui(&mut self, ui: &mut egui::Ui) {
-        egui::CollapsingHeader::new("Remake a course").default_open(false).show(ui, |ui| {
+        egui::CollapsingHeader::new("Remake a course").default_open(!self.remake.report.is_empty()).show(ui, |ui| {
             ui.weak("A project file names a course slot, a scene (glTF with nodes named Ground, Rail, Props and spawn_CH_nnn) and the materials to use. Build writes a mod pack that hides the course's own ground and scenery and puts the scene in its place, with collision and a new navmesh.");
             ui.horizontal(|ui| {
                 ui.label("Project file");
