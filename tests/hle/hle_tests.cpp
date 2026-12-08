@@ -2792,23 +2792,23 @@ static void test_padfx() {
   { std::ifstream in(f); std::stringstream ss; ss << in.rdbuf(); CHECK(ss.str().find("atmos_fog=1") != std::string::npos && ss.str().find("gfx_aniso=16") != std::string::npos); }
   settings::forget_exported_env();
   _putenv_s("SNAP_ANISO", "");
-  // Look: an install with no saved Look follows the build's default column (kDefaultEnhanced; Original again since the option audit) for every key it never
-  // saved, keeps the keys it did save, a saved gfx_look follows its own column, and SNAP_VISUALS set by hand wins over both
+  // Look (owner 2026-11-15, kept as the default in the option audit 2026-12-08): an existing profile with no saved Look gets the Enhanced column for every key it never saved, keeps the keys it did save,
+  // a saved gfx_look=original follows the Original column, and SNAP_VISUALS set by hand wins over both
   _putenv_s("SNAP_VISUALS", "");
   { std::ofstream o(f, std::ios::trunc); o << "gfx_aa=smaa\ngfx_sharpen=0.50\n"; }
   settings::use_path_for_test(f);
-  CHECK(!snapdef::kDefaultEnhanced && !snapdef::enhanced() && std::string(snapdef::def("SNAP_AA")) == "original" && std::string(snapdef::def("SNAP_ANISO")) == "0");
-  CHECK(std::string(snapdef::def("SNAP_HD_PHOTOS")) == "0" && std::string(snapdef::def("SNAP_PHOTO_EXPORT")) == "0" && std::string(snapdef::def("SNAP_UI_FONT_SCALE")) == "off");
-  CHECK(settings::get("gfx_aa") == "smaa" && settings::get("gfx_sharpen") == "0.50");   // saved choices untouched
-  settings::set("gfx_look", "enhanced");
-  CHECK(snapdef::enhanced() && std::string(snapdef::def("SNAP_AA")) == "ssaa2+smaa" && std::string(snapdef::def("SNAP_SHARPEN")) == "0.30" && std::string(snapdef::def("SNAP_ANISO")) == "16");
+  CHECK(snapdef::enhanced() && std::string(snapdef::def("SNAP_AA")) == "ssaa2+smaa" && std::string(snapdef::def("SNAP_ANISO")) == "16");
   CHECK(std::string(snapdef::def("SNAP_HD_PHOTOS")) == "1" && std::string(snapdef::def("SNAP_PHOTO_EXPORT")) == "1" && std::string(snapdef::def("SNAP_UI_FONT_SCALE")) == "auto");
+  CHECK(settings::get("gfx_aa") == "smaa" && settings::get("gfx_sharpen") == "0.50");   // saved choices untouched
+  settings::set("gfx_look", "original");
+  CHECK(!snapdef::enhanced() && std::string(snapdef::def("SNAP_AA")) == "original" && std::string(snapdef::def("SNAP_SHARPEN")) == "0.00" && std::string(snapdef::def("SNAP_ANISO")) == "0");
+  CHECK(std::string(snapdef::def("SNAP_HD_PHOTOS")) == "0" && std::string(snapdef::def("SNAP_PHOTO_EXPORT")) == "0" && std::string(snapdef::def("SNAP_UI_FONT_SCALE")) == "off");
   CHECK(settings::get("gfx_aa") == "smaa");                          // flipping the Look in settings alone never rewrites another key (the menu row does that)
-  _putenv_s("SNAP_VISUALS", "original"); CHECK(!snapdef::enhanced()); _putenv_s("SNAP_VISUALS", "");
+  _putenv_s("SNAP_VISUALS", "enhanced"); CHECK(snapdef::enhanced()); _putenv_s("SNAP_VISUALS", "");
   settings::use_path_for_test(f);                                    // re-read: the saved Look survives a restart
-  CHECK(snapdef::enhanced());
-  settings::erase("gfx_look");
   CHECK(!snapdef::enhanced());
+  settings::erase("gfx_look");
+  CHECK(snapdef::enhanced());
   int nlk = 0; const char* const* lk = snapdef::look_keys(&nlk);
   CHECK(nlk == 7 && std::string(lk[0]) == "gfx_aa" && std::string(lk[nlk - 1]) == "gfx_hd_effects");
   // Enhanced supersampling is relative to the output with a 2160-line budget (nvn_aa.cpp SsaaAutoScale): 1080p 2.0 (2x per side), 1440p 2.0 (1.5x), 2160p 2.0 (1.0x)

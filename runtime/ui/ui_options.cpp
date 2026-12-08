@@ -174,9 +174,10 @@ void set_hud_scale(const std::string& v) {
   snap_hud_scale_set(v.c_str());
 }
 // ---- Look: Enhanced / Original. Every visual extra of hle/visual_defaults.h flips together: anti-aliasing, sharpening, anisotropic filtering, menu text
-// sharpness, PNG export and HD photos. Its own row left the menus in the option audit (2026-12-08); the Graphics preset row writes it. Stored as key gfx_look
+// sharpness, PNG export and HD photos. Its row is in the F1 Graphics tab, the launcher and the in-game Quality tab (owner kept it, 2026-12-08). Stored as key gfx_look
 // (the build's default, snapdef::kDefaultEnhanced, is the erased key), exported to the runtime through snapdef::saved_look (hle/settings.cpp apply). Setting it
 // also clears the rows' own keys, so the whole bundle follows the Look.
+std::string get_look() { return snapdef::enhanced() ? "enhanced" : "original"; }
 void refresh_look_defaults();   // below (needs the option tables)
 void set_look(const std::string& v) {
   if ((v == "enhanced") == snapdef::kDefaultEnhanced) st::erase("gfx_look");
@@ -321,9 +322,14 @@ std::vector<Opt>& graphics_opts() {
   static std::vector<Opt> v = {
       {"", "Picture quality", kSection, kLive, "", ""},
       {"gfx_profile", "Graphics preset", kChoice, kRestart,
-       "Sets the picture rows below together. Original: the game as it shipped (the default). Balanced: the Enhanced look, made lighter. Enhanced: supersampling sized to your screen with SMAA, sharpening, 16x filtering, sharper menu text, PNG copies and HD photos. "
+       "Sets the picture rows below together. Original: the game as it shipped. Balanced: the Enhanced look, made lighter. Enhanced (the default): supersampling sized to your screen with SMAA, sharpening, 16x filtering, sharper menu text, PNG copies and HD photos. "
        "Max: Enhanced with the highest anti-aliasing and filtering; it needs a fast graphics card. Changing any single row afterwards shows Custom. Photo scores are the same with every preset.",
-       "original", {{"original", "Original"}, {"balanced", "Balanced"}, {"enhanced", "Enhanced"}, {"max", "Max"}, {"custom", "Custom"}}, 0, 0, "", nullptr, get_profile, set_profile},
+       "enhanced", {{"original", "Original"}, {"balanced", "Balanced"}, {"enhanced", "Enhanced"}, {"max", "Max"}, {"custom", "Custom"}}, 0, 0, "", nullptr, get_profile, set_profile},
+      {"gfx_look", "Look", kChoice, kRestart,
+       "Enhanced is the look new installs start with: supersampling sized to your screen (2x at 1080p, 1.5x at 1440p, none extra at 4K) with SMAA, sharpening 0.30, 16x anisotropic filtering, sharper menu text, a PNG file for every photo and HD photos. "
+       "Original is the game as it shipped (its own FXAA, no sharpening or filtering, no PNG files, no HD photos). Picking one sets all of those together and clears your own choices for them; "
+       "you can still change any row afterwards. Photo scores are the same either way.",
+       "enhanced", {{"enhanced", "Enhanced"}, {"original", "Original"}}, 0, 0, "", "SNAP_VISUALS", get_look, set_look},
       {"gfx_render_scale", "Internal resolution", kChoice, kLive,
        "How many pixels the 3D picture is drawn with, as a size over the game's own 1920 x 1080. Automatic lets the Look and the Anti-aliasing row decide (the Enhanced look draws it supersampled); "
        "a size sets it yourself. Higher is crisper and slower. Below 1920 x 1080 the scene is drawn smaller and stretched: blurrier, but much lighter for a weak graphics card. "

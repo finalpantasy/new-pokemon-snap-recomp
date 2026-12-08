@@ -6,9 +6,9 @@
 // "" in the table means the key is erased (the row's own default). Pure functions with get/put callbacks, so tests/hle/picture_rows_test.cpp can check every
 // preset and the launcher and the F1 menu use one table.
 //
-//   Original    the game as it shipped and what a new install runs: Look Original (its own FXAA, no extras), nothing added.
+//   Original    the game as it shipped: Look Original (its own FXAA, no extras), nothing added.
 //   Balanced    the Enhanced look made lighter: SMAA (or the best installed upscaler at Quality), 8x filtering, medium SMAA, nothing extra.
-//   Enhanced    every row at its default under the Enhanced look (supersampling sized to the screen with SMAA, sharpening, 16x filtering, PNG copies, HD photos).
+//   Enhanced    what a new install runs: every row at its default under the Enhanced look (supersampling sized to the screen with SMAA, sharpening, 16x filtering, PNG copies, HD photos).
 //   Max         the Enhanced look turned up: DLAA when DLSS is installed (else 2x supersampling + SMAA), Ultra SMAA, 16x filtering.
 // Left out on purpose: the frame rate target, HDR, the frame rate limit and vsync. The effect rows Max used to set were removed by the option audit (2026-12-08).
 #pragma once

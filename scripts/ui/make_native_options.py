@@ -70,11 +70,16 @@ AA_CHOICES = (('default', 'Follows Look'), ('off', 'Original (FXAA)'), ('smaa', 
 TABS = [
     ('Quality', 'Picture quality for this PC version.', [
         # Graphics preset (docs/presets.md, runtime/hle/presets.h): one row over the rows of this and the next tabs; worked out from them, never stored, so
-        # changing any single row shows Custom. Option audit (2026-12-08, docs/option-audit.md): it also stands for the Look row, which left the menus;
-        # Original (the game as shipped) is the default again, and this one tab holds every picture row that is left.
-        row('Graphics preset', 'p', 'opt', 'gfx_profile', 'original',
+        # changing any single row shows Custom. Option audit (2026-12-08, docs/option-audit.md): this tab holds every picture row that is left
+        # (Anisotropic filtering moved to Output: a tab holds six rows).
+        row('Graphics preset', 'p', 'opt', 'gfx_profile', 'enhanced',
             (('original', 'Original'), ('balanced', 'Balanced'), ('enhanced', 'Enhanced'), ('max', 'Max'), ('custom', 'Custom')),
-            'Sets the picture rows together. Original is the game as shipped. Max needs a fast GPU.' + R),
+            'Sets the picture rows together. Enhanced is the new-install look. Max needs a fast GPU.' + R),
+        # Look: Enhanced / Original (owner 2026-11-15, kept by the owner in the option audit 2026-12-08 so a player with problems can go back to the
+        # game as shipped). One row flips anti-aliasing, sharpening, filtering, menu text, PNG copies and HD photos together (ui_options.cpp set_look);
+        # Restore Default Settings sets it back to Enhanced.
+        row('Look', 'c', 'opt', 'gfx_look', 'enhanced', (('enhanced', 'Enhanced'), ('original', 'Original')),
+            'Enhanced: sharper picture, PNG copies, HD photos. Original: the game as shipped.' + R),
         # Internal resolution, Anti-aliasing and Performance scaling are views over the same keys the F1 menu and the launcher use (runtime/hle/picture_rows.h):
         # Automatic = the key erased; an upscaler in the Anti-aliasing row draws native size, and Performance scaling picks its share. The row help is
         # replaced by a one-line note when another row overrides it (nativeopt.cpp options_note).
@@ -91,11 +96,11 @@ TABS = [
         row('Sharpening', 'p', 'opt', 'gfx_sharpen', '0.00',
             (('0.00', 'Off'),) + nums('0.10', '0.20', '0.30', '0.40', '0.50', '0.60', '0.70', '0.85', '1.00'),
             'Contrast-adaptive sharpening after anti-aliasing. An upscaler turns it off unless set.' + R),
+    ]),
+    ('Output', 'Texture filtering, HDR output and frame rate.', [
         row('Anisotropic filtering', 'p', 'opt', 'gfx_aniso', '0',
             (('0', 'Off (1x)'), ('2', '2x'), ('4', '4x'), ('8', '8x'), ('16', '16x')),
             'Keeps ground and walls sharp when seen at a slant. 16x costs almost nothing on a PC.' + R),
-    ]),
-    ('Output', 'HDR output and frame rate.', [
         # HDR mode: a saved "1" (the old on/off row) is HDR10; nvn_hdr.cpp reads 0/off, 1/hdr10, scrgb
         row('HDR output', 'p', 'opt', 'gfx_hdr', '0', (('0', 'Off'), ('1', 'HDR10'), ('scrgb', 'scRGB')),
             'For an HDR monitor with Windows HDR on. scRGB has far less banding.' + R),

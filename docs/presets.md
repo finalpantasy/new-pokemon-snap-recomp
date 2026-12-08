@@ -9,23 +9,23 @@ Code: `runtime/hle/presets.h` (one table for all three places), checked by `test
 - A preset is a set of ordinary stored settings (the same keys the rows below it use). Nothing new is saved and nothing new reaches the game.
 - The row itself is not saved. It is worked out from the other rows every time it is drawn. Change any single row and the preset row shows **Custom**. Put the rows back to a preset's values and it shows that preset again.
 - **Custom** can be shown but never picked.
-- A fresh install has no saved picture rows, so it reads **Original** (the game as shipped; Enhanced before the option audit of 2026-12-08).
+- A fresh install has no saved picture rows, so it reads **Enhanced** (kept as the default by the owner in the option audit, 2026-12-08).
 - Picking a preset clears the rows it does not set, then writes the ones it does. Restart-only rows follow the usual "needs a restart" count in the F1 menu.
 
 ## What each preset sets
 
-Since the option audit (2026-12-08, [option-audit.md](option-audit.md)) a fresh install reads **Original**, and the presets only move the rows that are still in the menus. Max no longer turns on the host effects (lighting, fog, water, AO, bokeh and the rest): those rows were retired and stay off unless their `SNAP_` variable is set.
+Since the option audit (2026-12-08, [option-audit.md](option-audit.md)) a fresh install still reads **Enhanced**, and the presets only move the rows that are still in the menus. Max no longer turns on the host effects (lighting, fog, water, AO, bokeh and the rest): those rows were retired and stay off unless their `SNAP_` variable is set.
 
 | Row | Original | Balanced | Enhanced | Max |
 |---|---|---|---|---|
-| Look | Original (default) | Enhanced | Enhanced | Enhanced |
+| Look | Original | Enhanced | Enhanced (default) | Enhanced |
 | Anti-aliasing and upscaler | the game's own FXAA | best installed upscaler at Quality, else SMAA | Look default (supersampling sized to the screen + SMAA) | DLAA if DLSS is installed, else 2x supersampling + SMAA |
 | Internal resolution | Automatic | Automatic | Automatic | Automatic |
 | SMAA quality (no row; written by the preset) | High | Medium | High | Ultra |
 | Anisotropic filtering | Original look: off | 8x | 16x (Look default) | 16x |
 | Sharpening, menu text, PNG photo files, HD photos | Original look: off | Look default | Look default | Look default |
 
-"Look default" means the row is erased, so the Look decides it. Original is the new-install state: every row at its default under the Original look.
+"Look default" means the row is erased, so the Look decides it. Enhanced is the new-install state: every row at its default under the Enhanced look. The Look row (launcher, in-game Quality tab) flips the same bundle on its own.
 
 The upscaler cell depends on the PC. Balanced and Max pick it from the files installed next to the exe (DLSS, FSR, XeSS). A preset written before an upscaler was installed still reads as that preset afterwards.
 

@@ -5,11 +5,12 @@ Every player option and where it lives: the launcher page, the F1 menu tab and s
 | Option | Key | Launcher | F1 menu | Game Settings tab | Command line | Applies |
 | --- | --- | --- | --- | --- | --- | --- |
 | Graphics preset | `gfx_profile` | - | Graphics / Picture quality | Quality | - | restart |
+| Look | `gfx_look` | Picture | Graphics / Picture quality | Quality | `--set gfx_look` | restart |
 | Internal resolution | `gfx_render_scale` | Picture | Graphics / Picture quality | Quality | `--set gfx_render_scale` | live |
 | Anti-aliasing | `gfx_aa` | Picture | Graphics / Picture quality | Quality | `--set gfx_aa` | live |
 | Performance scaling | `gfx_upscale_quality` | Picture | Graphics / Picture quality | Quality | `--set gfx_upscale_quality` | restart |
 | Sharpening | `gfx_sharpen` | Picture | Graphics / Picture quality | Quality | `--set gfx_sharpen` | live |
-| Anisotropic filtering | `gfx_aniso` | Detail | Graphics / Textures | Quality | `--set gfx_aniso` | live |
+| Anisotropic filtering | `gfx_aniso` | Detail | Graphics / Textures | Output | `--set gfx_aniso` | live |
 | HDR output | `gfx_hdr` | Upscaling | Graphics / HDR | Output | `--set gfx_hdr` | live |
 | HDR peak brightness | `gfx_hdr_peak` | - | Graphics / HDR | Output | `--set gfx_hdr_peak` | live |
 | HDR paper white | `gfx_hdr_paper` | - | Graphics / HDR | Output | `--set gfx_hdr_paper` | live |

@@ -18,8 +18,8 @@
 #include <cstring>
 
 namespace snapdef {
-constexpr bool kDefaultEnhanced = false;  // the one flip: true = ssaa2+smaa, CAS 0.3, 16x aniso, font supersampling, PNG export, HD photos by default (owner 2026-11-15);
-                                           // false again since the option audit (2026-12-08, docs/option-audit.md): back to basics, a new install runs the game as shipped
+constexpr bool kDefaultEnhanced = true;   // the one flip: true = ssaa2+smaa, CAS 0.3, 16x aniso, font supersampling, PNG export, HD photos by default (owner 2026-11-15);
+                                           // kept true by the owner in the option audit (2026-12-08, docs/option-audit.md); the Look row (Original) is the way back
 
 struct Def {
   const char* key;        // env var name (the settings layer exports the F1 menu choice under this name)

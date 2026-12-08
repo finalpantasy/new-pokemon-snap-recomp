@@ -879,13 +879,18 @@ void build_pages() {
   // with a one-line note when another row overrides it (hle/picture_rows.h)
   {
     Page p; p.name = "Picture";
-    Item gp = choice("Graphics preset", "", S_CFG, "original",
+    Item gp = choice("Graphics preset", "", S_CFG, snapdef::kDefaultEnhanced ? "enhanced" : "original",
                      {{"original", "Original"}, {"balanced", "Balanced"}, {"enhanced", "Enhanced"}, {"max", "Max"}, {"custom", "Custom"}},
-                     "Sets the picture rows together. Original is the game as shipped (the default). Enhanced adds supersampling, SMAA, sharpening, 16x filtering, PNG copies and HD photos; "
-                     "Balanced is a lighter Enhanced, Max needs a fast graphics card. Any single change shows Custom.");
+                     "Sets the picture rows together. Original is the game as shipped, Balanced is lighter, Enhanced is the new-install look (supersampling, SMAA, sharpening, "
+                     "16x filtering, PNG copies and HD photos), Max is Enhanced turned up. Any single change shows Custom.");
     gp.kind = K_PROFILE;
     gp.ch[4].avail = false;   // "Custom" is only ever shown, never picked
     p.items.push_back(gp);
+    Item lk = choice("Look", "gfx_look", S_CFG, snapdef::kDefaultEnhanced ? "enhanced" : "original", {{"enhanced", "Enhanced"}, {"original", "Original"}},
+                     "Enhanced is the look new installs start with: smoother edges, sharpening, 16x filtering, sharper menu text and a PNG file for every photo. Original is the game as it shipped; "
+                     "pick it if the picture looks wrong or runs slowly. Picking one sets all of those together; you can still change any row after. Photo scores are the same either way.");
+    lk.kind = K_LOOK;
+    p.items.push_back(lk);
     p.items.push_back(choice("Internal resolution", "gfx_render_scale", S_CFG, "auto",
                              {{"auto", "Automatic"}, {"fit", fit_label()}, {"0.50", "960 x 540"}, {"0.75", "1440 x 810"}, {"1.00", "1920 x 1080 (the game's own)"}, {"1.25", "2400 x 1350"},
                               {"1.50", "2880 x 1620"}, {"2.00", "3840 x 2160 (4K)"}, {"3.00", "5760 x 3240"}, {"4.00", "7680 x 4320 (8K)"}},
