@@ -32,6 +32,8 @@
 #include "nvn_shot.h"              // PNG writer (full-size photo PNGs)
 
 #include <algorithm>
+#include <new>
+#include <stdexcept>
 #include <atomic>
 #include <cmath>
 #include <condition_variable>
@@ -210,7 +212,10 @@ void Post(std::function<void()> f) {
       for (;;) {
         std::function<void()> j;
         { std::unique_lock<std::mutex> lk(g_qmu); g_qcv.wait(lk, [] { return !g_q.empty(); }); j = std::move(g_q.front()); g_q.pop_front(); }
-        j();
+        // A job that cannot get memory (or fails another way) loses only that HD copy; the game keeps running.
+        try { j(); }
+        catch (const std::bad_alloc&) { fprintf(stderr, "[hdphoto] out of memory in a worker job; skipped\n"); }
+        catch (const std::exception& e) { fprintf(stderr, "[hdphoto] worker job failed (%s); skipped\n", e.what()); }
       }
     }).detach();
   });
@@ -231,7 +236,8 @@ bool EncodeJpeg(const std::vector<uint8_t>& rgba, std::vector<uint8_t>& out) {
   if (FAILED(CreateStreamOnHGlobal(nullptr, TRUE, &ms))) return false;
   IWICBitmapEncoder* enc = nullptr; IWICBitmapFrameEncode* fr = nullptr; IPropertyBag2* pb = nullptr;
   bool ok = false;
-  std::vector<uint8_t> bgr((size_t)kW * kH * 3);
+  std::vector<uint8_t> bgr;
+  try { bgr.resize((size_t)kW * kH * 3); } catch (const std::bad_alloc&) { ms->Release(); return false; }
   for (size_t i = 0, n = (size_t)kW * kH; i < n; i++) { bgr[i * 3] = rgba[i * 4 + 2]; bgr[i * 3 + 1] = rgba[i * 4 + 1]; bgr[i * 3 + 2] = rgba[i * 4]; }
   if (SUCCEEDED(f->CreateEncoder(GUID_ContainerFormatJpeg, nullptr, &enc)) && SUCCEEDED(enc->Initialize(ms, WICBitmapEncoderNoCache)) &&
       SUCCEEDED(enc->CreateNewFrame(&fr, &pb))) {
@@ -244,9 +250,9 @@ bool EncodeJpeg(const std::vector<uint8_t>& rgba, std::vector<uint8_t>& out) {
       STATSTG st{};
       LARGE_INTEGER z{};
       if (SUCCEEDED(ms->Stat(&st, STATFLAG_NONAME)) && st.cbSize.QuadPart > 0 && st.cbSize.QuadPart < (64ull << 20) && SUCCEEDED(ms->Seek(z, STREAM_SEEK_SET, nullptr))) {
-        out.resize((size_t)st.cbSize.QuadPart);
         ULONG got = 0;
-        ok = SUCCEEDED(ms->Read(out.data(), (ULONG)out.size(), &got)) && got == out.size();
+        try { out.resize((size_t)st.cbSize.QuadPart); } catch (const std::bad_alloc&) { out.clear(); }
+        ok = !out.empty() && SUCCEEDED(ms->Read(out.data(), (ULONG)out.size(), &got)) && got == out.size();
       }
     }
   }
@@ -267,8 +273,8 @@ bool DecodeJpeg(const std::vector<uint8_t>& jpg, std::vector<uint8_t>& rgba) {
       SUCCEEDED(f->CreateDecoderFromStream(st, nullptr, WICDecodeMetadataCacheOnDemand, &dec)) && SUCCEEDED(dec->GetFrame(0, &fr)) &&
       SUCCEEDED(fr->GetSize(&w, &h)) && w == (UINT)kW && h == (UINT)kH && SUCCEEDED(f->CreateFormatConverter(&cv)) &&
       SUCCEEDED(cv->Initialize(fr, GUID_WICPixelFormat32bppRGBA, WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeCustom))) {
-    rgba.resize(kBytes);
-    ok = SUCCEEDED(cv->CopyPixels(nullptr, kW * 4, (UINT)rgba.size(), rgba.data()));
+    try { rgba.resize(kBytes); } catch (const std::bad_alloc&) { rgba.clear(); }
+    ok = !rgba.empty() && SUCCEEDED(cv->CopyPixels(nullptr, kW * 4, (UINT)rgba.size(), rgba.data()));
   }
   if (cv) cv->Release();
   if (fr) fr->Release();
