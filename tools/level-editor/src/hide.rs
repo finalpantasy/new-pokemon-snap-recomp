@@ -106,6 +106,12 @@ pub struct Corridor {
 }
 
 impl Corridor {
+    /// A round area for deleting the course's own scenery at one spot: every object whose ground-plane center lies
+    /// within `radius` of (x, z) and that is not wider than twice the radius (at least 16 units, a big tree).
+    pub fn circle(x: f32, z: f32, radius: f32) -> Self {
+        let p = glam::Vec2::new(x, z);
+        Corridor { rail: vec![p, p], width: radius, max_size: (2.0 * radius).max(16.0) }
+    }
     pub fn dist(&self, p: glam::Vec2) -> f32 {
         self.rail
             .windows(2)
@@ -126,6 +132,23 @@ impl Corridor {
     }
 }
 
+/// Several areas hidden together (a random course's corridor plus any deleted spots).
+#[derive(Clone, Debug, Default)]
+pub struct Areas(pub Vec<Corridor>);
+
+impl Areas {
+    pub fn holds(&self, lo: Vec3, hi: Vec3) -> bool {
+        self.0.iter().any(|c| c.holds(lo, hi))
+    }
+    pub fn has_point(&self, p: Vec3) -> bool {
+        self.0.iter().any(|c| c.has_point(p))
+    }
+    /// True when `p` lies within an area's width plus `extra` (the reach of a shadow cast from inside).
+    pub fn near(&self, p: glam::Vec2, extra: f32) -> bool {
+        self.0.iter().any(|c| c.dist(p) < c.width + extra)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -138,5 +161,17 @@ mod tests {
         assert!(!c.holds(Vec3::new(48.0, 0.0, 13.0), Vec3::new(52.0, 9.0, 17.0)));
         assert!(!c.holds(Vec3::new(0.0, 0.0, -5.0), Vec3::new(60.0, 9.0, 5.0)));
         assert!((c.dist(Vec2::new(-3.0, 4.0)) - 5.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn delete_circles_take_one_tree_and_leave_the_rest() {
+        let a = Areas(vec![Corridor::circle(10.0, 10.0, 3.0), Corridor::circle(-20.0, 0.0, 2.0)]);
+        // a tree 6 wide centered 2 units from the first spot, and one at the second spot
+        assert!(a.holds(Vec3::new(9.0, 0.0, 9.0), Vec3::new(15.0, 9.0, 13.0)));
+        assert!(a.holds(Vec3::new(-21.0, 0.0, -1.0), Vec3::new(-19.0, 5.0, 1.0)));
+        // a tree 5 units away, and a cliff 40 wide centered on the spot
+        assert!(!a.holds(Vec3::new(14.0, 0.0, 9.0), Vec3::new(16.0, 9.0, 11.0)));
+        assert!(!a.holds(Vec3::new(-10.0, 0.0, 9.0), Vec3::new(30.0, 9.0, 11.0)));
+        assert!(a.near(Vec2::new(10.0, 22.0), 10.0) && !a.near(Vec2::new(10.0, 24.0), 10.0));
     }
 }

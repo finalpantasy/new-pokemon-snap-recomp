@@ -168,10 +168,14 @@ impl EditorApp {
         }
         self.history.end_interaction();
 
+        // deleted spots (the export below hides them); a full replace hides everything anyway
+        self.delete_areas = if p.replace_course { vec![] } else { p.delete.iter().map(|d| hide::Corridor::circle(d[0], d[1], d[2])).collect() };
         // 3. the levels
         rep.push(self.export_to(root.to_path_buf(), &p.pack)?);
 
-        // 4. hide the course's own ground and scenery (sky, backdrops and lighting helpers stay)
+        // 4. hide the course's own ground and scenery (sky and backdrops stay). The lighting helper shapes go too: they
+        // draw as flat white boxes (a Constant material) that the old ground and props covered, and a lower new ground
+        // shows their tops as white shapes on the path (run 0-20261208_115357).
         let c = self.loaded.as_ref().unwrap();
         let arch = root.join(edit::sanitize_pack(&p.pack)).join(c.archive.replace('/', std::path::MAIN_SEPARATOR_STR));
         std::fs::create_dir_all(&arch).map_err(|e| e.to_string())?;
@@ -180,7 +184,7 @@ impl EditorApp {
             let (mut objects, mut files) = (0, 0);
             for m in &c.models {
                 let n = &m.inst.name;
-                let skip = place::Site::kind_of_name(n) == place::SurfaceKind::Skip || n.contains("LightingModel") || n.starts_with("SM_USR") || p.keep.iter().any(|k| n.contains(k.as_str()));
+                let skip = place::Site::kind_of_name(n) == place::SurfaceKind::Skip || n.starts_with("SM_USR") || p.keep.iter().any(|k| n.contains(k.as_str()));
                 let Some(src) = m.source.as_ref().filter(|_| !skip) else { continue };
                 let Some(dir) = src.parent() else { continue };
                 if !dir.to_string_lossy().replace('\\', "/").to_lowercase().ends_with(&c.archive.to_lowercase()) {

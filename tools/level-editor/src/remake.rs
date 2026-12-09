@@ -98,6 +98,8 @@ pub struct Project {
     pub spawns: Vec<SpawnSpec>,
     /// steepest walkable ground in degrees, for the new navmesh
     pub max_slope: f32,
+    /// spots (x, z, radius) where the course's own scenery is deleted (with replace_course off: keep the rest)
+    pub delete: Vec<[f32; 3]>,
 }
 
 impl Default for Project {
@@ -115,6 +117,7 @@ impl Default for Project {
             rail: RailSpec::default(),
             spawns: vec![],
             max_slope: 45.0,
+            delete: vec![],
         }
     }
 }
@@ -209,6 +212,22 @@ impl Project {
             rail,
             spawns,
             max_slope: v.get("max_slope").and_then(Value::as_f64).map(|x| x as f32).unwrap_or(d.max_slope),
+            delete: match v.get("delete") {
+                None => vec![],
+                Some(a) => a
+                    .as_array()
+                    .ok_or("\"delete\" is a list of [x, z, radius]")?
+                    .iter()
+                    .map(|e| {
+                        let f: Vec<f32> = e.as_array().map(|a| a.iter().filter_map(Value::as_f64).map(|x| x as f32).collect()).unwrap_or_default();
+                        match f[..] {
+                            [x, z] => Ok([x, z, 3.0]),
+                            [x, z, r] if r > 0.0 => Ok([x, z, r]),
+                            _ => Err(format!("\"delete\": [x, z, radius] expected, found {e}")),
+                        }
+                    })
+                    .collect::<Result<_, String>>()?,
+            },
         })
     }
 
@@ -228,6 +247,9 @@ impl Project {
         }
         if !self.keep.is_empty() {
             o["keep"] = json!(self.keep);
+        }
+        if !self.delete.is_empty() {
+            o["delete"] = json!(self.delete);
         }
         if let Some(l) = &self.ground {
             o["ground"] = layer_json(l);
@@ -615,11 +637,15 @@ mod tests {
             ground: Some(Layer { template: "SM_ENV_001_1_Ground".into(), materials: vec![("Grass".into(), "MI_a".into())], default_material: Some("MI_b".into()) }),
             rail: RailSpec { points: vec![Vec3::ZERO, Vec3::ONE], smooth: false, above_ground: Some(1.0) },
             spawns: vec![SpawnSpec { species: "CH_007".into(), from: Some((1, 5)), at: Vec3::new(1.0, 2.0, 3.0), yaw: Some(90.0), on_ground: true }],
+            delete: vec![[12.0, -4.5, 3.0]],
             ..Project::default()
         };
         let back = Project::parse(&p.to_json()).unwrap();
         assert_eq!(back, p);
         assert!(Project::parse("{\"format\": \"x\"}").is_err());
+        let mut j: Value = serde_json::from_str(&p.to_json()).unwrap();
+        j["delete"] = json!([[12.0]]);
+        assert!(Project::parse(&j.to_string()).is_err());
         let l = p.ground.unwrap();
         assert_eq!(l.assign(&["grass".into(), "Sand".into()]).unwrap(), vec!["grass=MI_a", "Sand=MI_b"]);
     }

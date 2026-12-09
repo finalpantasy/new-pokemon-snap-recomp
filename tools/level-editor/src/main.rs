@@ -63,6 +63,8 @@ struct Args {
     rail_bends: Vec<(usize, Vec3, usize)>,
     model_adds: Vec<(String, Vec3)>,
     model_moves: Vec<(String, Vec3)>,
+    /// --delete x,z[,radius]: delete the course's own scenery around (x, z) (default radius 3)
+    deletes: Vec<(f32, f32, f32)>,
     spawn_copies: Vec<(usize, usize, Vec3)>,
     /// (model name or L:I spawn, x, z)
     scatters: Vec<(String, f32, f32)>,
@@ -358,6 +360,7 @@ fn parse_args() -> Result<Args, String> {
         model_adds: vec![],
         spawn_copies: vec![],
         model_moves: vec![],
+        deletes: vec![],
         scatters: vec![],
         brush: place::Brush::default(),
         tool: None,
@@ -457,6 +460,15 @@ fn parse_args() -> Result<Args, String> {
                 a.model_adds.push((n.to_string(), parse_vec3(d)?));
             }
             "--rail-view" => a.rail_view = Some(val()?.parse().map_err(|_| "--rail-view: number expected")?),
+            "--delete" => {
+                let v = val()?;
+                let f: Vec<f32> = v.split(',').map(|x| x.trim().parse::<f32>()).collect::<Result<_, _>>().map_err(|_| "--delete x,z[,radius]")?;
+                match f[..] {
+                    [x, z] => a.deletes.push((x, z, 3.0)),
+                    [x, z, r] if r > 0.0 => a.deletes.push((x, z, r)),
+                    _ => return Err("--delete x,z[,radius]".into()),
+                }
+            }
             "--move-model" => {
                 let v = val()?;
                 let (n, d) = v.split_once(':').ok_or("--move-model NAME:dx,dy,dz")?;
@@ -569,7 +581,7 @@ fn parse_args() -> Result<Args, String> {
             "--export" => a.export = Some(val()?.into()),
             "--pack" => a.pack = Some(val()?),
             "-h" | "--help" => {
-                println!("level-editor [--data DIR] [--course LC_001_A] [--variant 1] [--select L:I] [--move L:I:dx,dy,dz] [--export DIR --pack NAME] [--procgen course.json [--procgen-opts band,swing,relief,props,spawns] [--procgen-replace] [--procgen-free-length]] [--shot out.png] [--size WxH] [--advanced] [--summary] [--selftest]\n  course remake: [--project project.json --export DIR [--pack NAME]] [--sample-island DIR [--sample-species CH_007,CH_016]] [--list-species] [--rebuild-navmesh --export DIR --pack NAME]");
+                println!("level-editor [--data DIR] [--course LC_001_A] [--variant 1] [--select L:I] [--move L:I:dx,dy,dz] [--delete x,z[,radius]] [--export DIR --pack NAME] [--procgen course.json [--procgen-opts band,swing,relief,props,spawns] [--procgen-replace] [--procgen-free-length]] [--shot out.png] [--size WxH] [--advanced] [--summary] [--selftest]\n  course remake: [--project project.json --export DIR [--pack NAME]] [--sample-island DIR [--sample-species CH_007,CH_016]] [--list-species] [--rebuild-navmesh --export DIR --pack NAME]");
                 std::process::exit(0);
             }
             _ => return Err(format!("unknown argument {k}")),
@@ -1526,6 +1538,10 @@ fn main() {
     }
     if let Some(t) = args.tool {
         ed.tool = t;
+    }
+    for &(x, z, r) in &args.deletes {
+        ed.delete_areas.push(hide::Corridor::circle(x, z, r));
+        println!("deleting the course's own scenery within {r} of ({x}, {z}) at export");
     }
     if let Some(dir) = &args.export {
         let pack = args.pack.clone().unwrap_or(format!("{course_name}-edit"));

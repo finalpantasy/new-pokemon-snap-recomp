@@ -205,6 +205,10 @@ pub struct EditorApp {
     gen_scenery: Option<GenScenery>,
     /// a random course that replaces the course's own content: scenery inside this corridor is hidden at export
     gen_hide: Option<crate::hide::Corridor>,
+    /// spots where the course's own scenery is deleted at export (hidden like the random course's corridor)
+    pub delete_areas: Vec<crate::hide::Corridor>,
+    /// radius of the next Delete scenery click
+    pub delete_radius: f32,
     random: RandomForm,
     reskin: ReskinForm,
     /// The Remake a course panel and the Draw rail tool.
@@ -271,6 +275,8 @@ impl EditorApp {
             import: ImportForm::default(),
             gen_scenery: None,
             gen_hide: None,
+            delete_areas: vec![],
+            delete_radius: 3.0,
             random: RandomForm::default(),
             reskin: ReskinForm::default(),
             remake: remake::RemakeForm::default(),
@@ -526,7 +532,12 @@ impl EditorApp {
             Action::Export(root) => {
                 let Some(c) = &self.loaded else { return };
                 let desc = format!("Edited {} leg {} made with the Snap level editor ({} changes)", c.course, c.variant, self.history.steps());
-                self.export_msg = Some(match edit::export(c, &root, &self.pack_name, &desc, false) {
+                // a pack that only deletes scenery has no level changes: it still gets its pack.json and mods.json entry
+                let r = match edit::export(c, &root, &self.pack_name, &desc, false) {
+                    Err(e) if e.starts_with("nothing to export") && !self.delete_areas.is_empty() => edit::write_pack_meta(&root, &edit::sanitize_pack(&self.pack_name), &desc),
+                    r => r,
+                };
+                self.export_msg = Some(match r {
                     Ok(files) => (
                         true,
                         format!(
@@ -537,7 +548,7 @@ impl EditorApp {
                     ),
                     Err(e) => (false, e),
                 });
-                if matches!(self.export_msg, Some((true, _))) && self.gen_hide.is_some() {
+                if matches!(self.export_msg, Some((true, _))) && (self.gen_hide.is_some() || !self.delete_areas.is_empty()) {
                     match self.hide_corridor(&root) {
                         Ok(m) => {
                             if let Some((_, msg)) = self.export_msg.as_mut() {
@@ -545,7 +556,7 @@ impl EditorApp {
                                 msg.push_str(&m);
                             }
                         }
-                        Err(e) => self.export_msg = Some((false, format!("random course, hiding the original scenery: {e}"))),
+                        Err(e) => self.export_msg = Some((false, format!("hiding the original scenery: {e}"))),
                     }
                 }
                 if matches!(self.export_msg, Some((true, _))) && self.gen_scenery.is_some() {
@@ -1004,7 +1015,10 @@ impl EditorApp {
     /// nothing), and the ground collision with the rocks there collapsed, into the pack. Ground, water, sky, backdrops,
     /// lighting helpers and imported models stay.
     fn hide_corridor(&mut self, root: &std::path::Path) -> Result<String, String> {
-        let Some(cor) = self.gen_hide.clone() else { return Ok(String::new()) };
+        let cor = crate::hide::Areas(self.gen_hide.iter().chain(&self.delete_areas).cloned().collect());
+        if cor.0.is_empty() {
+            return Ok(String::new());
+        }
         let c = self.loaded.as_ref().ok_or("no course loaded")?;
         let arch = root.join(edit::sanitize_pack(&self.pack_name)).join(c.archive.replace('/', std::path::MAIN_SEPARATOR_STR));
         std::fs::create_dir_all(&arch).map_err(|e| e.to_string())?;
@@ -1060,14 +1074,15 @@ impl EditorApp {
             Err(e) => format!("Shadows of the hidden scenery stay: {e}."),
         };
         Ok(format!(
-            "Original scenery along the rail hidden: {objects} objects in {files} mesh files ({}); {shapes} rock collision shapes removed. {shadows}",
+            "Original scenery hidden ({} area(s)): {objects} objects in {files} mesh files ({}); {shapes} rock collision shapes removed. {shadows}",
+            cor.0.len(),
             groups.join(", ")
         ))
     }
 
     /// Clears the baked sun shadows of the scenery `hide_corridor` hides from the course's Shadow textures (see
     /// `shadow.rs`), writing the changed textures into the pack beside the meshes. Reads the original files only.
-    fn clear_ghost_shadows(&self, arch: &std::path::Path, cor: &crate::hide::Corridor) -> Result<String, String> {
+    fn clear_ghost_shadows(&self, arch: &std::path::Path, cor: &crate::hide::Areas) -> Result<String, String> {
         use ssbh_data::mesh_data::VectorData;
         use ssbh_data::prelude::*;
         let c = self.loaded.as_ref().ok_or("no course loaded")?;
@@ -1155,11 +1170,10 @@ impl EditorApp {
             let Some(f) = files.get(&(o.model.clone(), o.name.clone(), o.sub)) else { continue };
             let Ok(b) = std::fs::read(dir.join(f)) else { continue };
             // only ground inside the rail strip: the strip plus the reach of a tall tree's shadow at this sun
-            let reach = cor.width + 20.0;
             let idx: Vec<u32> = o
                 .idx
                 .chunks_exact(3)
-                .filter(|t| t.iter().any(|&i| cor.dist(glam::Vec2::new(o.pos[i as usize].x, o.pos[i as usize].z)) < reach))
+                .filter(|t| t.iter().any(|&i| cor.near(glam::Vec2::new(o.pos[i as usize].x, o.pos[i as usize].z), 20.0)))
                 .flatten()
                 .copied()
                 .collect();
@@ -1544,6 +1558,7 @@ impl EditorApp {
                 self.checks_ui(ui, &mut acts);
                 self.export_ui(ui, &mut acts);
                 self.import_ui(ui, &mut acts);
+                self.delete_ui(ui);
                 self.reskin_ui(ui, &mut acts);
                 self.random_ui(ui, &mut acts);
                 self.remake_ui(ui);
@@ -2225,6 +2240,40 @@ impl EditorApp {
             }
             if let Some((ok, m)) = &f.msg {
                 ui.colored_label(if *ok { egui::Color32::LIGHT_GREEN } else { egui::Color32::LIGHT_RED }, m);
+            }
+        });
+    }
+
+    /// Delete the course's own scenery: round spots whose trees, rocks, bushes and props (not ground, water or sky) are
+    /// hidden at the next Save as a mod pack, with their rock collision and baked sun shadows.
+    fn delete_ui(&mut self, ui: &mut egui::Ui) {
+        let Some(c) = &self.loaded else { return };
+        egui::CollapsingHeader::new("Delete original scenery").default_open(false).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.label("Radius");
+                ui.add(egui::DragValue::new(&mut self.delete_radius).range(0.5..=60.0).speed(0.1))
+                    .on_hover_text("Every tree, rock, bush or prop whose center lies this close to the spot goes (ground, water and sky stay)");
+            });
+            let at = self.sel.and_then(|s| edit::position(c, s)).unwrap_or(self.cam.target);
+            let what = if self.sel.is_some() { "the selected object" } else { "the center of the view" };
+            if ui
+                .button(format!("Delete around {what} ({:.1}, {:.1})", at.x, at.z))
+                .on_hover_text("Adds a spot; the scenery there is hidden in the pack at the next Save as a mod pack, together with its rock collision and baked shadow")
+                .clicked()
+            {
+                self.delete_areas.push(crate::hide::Corridor::circle(at.x, at.z, self.delete_radius));
+            }
+            let mut drop = None;
+            for (i, a) in self.delete_areas.iter().enumerate() {
+                ui.horizontal(|ui| {
+                    ui.label(format!("({:.1}, {:.1}) radius {:.1}", a.rail[0].x, a.rail[0].y, a.width));
+                    if ui.small_button("x").on_hover_text("Keep the scenery here").clicked() {
+                        drop = Some(i);
+                    }
+                });
+            }
+            if let Some(i) = drop {
+                self.delete_areas.remove(i);
             }
         });
     }
