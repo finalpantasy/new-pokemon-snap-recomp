@@ -259,3 +259,12 @@ mod tests {
         assert!(a.near(Vec2::new(10.0, 22.0), 10.0) && !a.near(Vec2::new(10.0, 24.0), 10.0));
     }
 }
+
+/// Number of mesh objects in a .numshb (0 when it does not read).
+pub fn mesh_object_count(path: &Path) -> usize {
+    use ssbh_lib::formats::mesh::*;
+    match Mesh::from_file(path) {
+        Ok(Mesh::V10(m)) => m.objects.elements.len(),
+        _ => 0,
+    }
+}

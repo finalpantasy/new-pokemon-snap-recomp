@@ -13,6 +13,20 @@ use std::path::Path;
 /// Backdrop objects this close to the new rail (ground-plane units) are hidden with the rest of the old course.
 const NEAR_BACKDROP: f32 = 40.0;
 
+/// A sea or water object is hidden with the old course when more than this share of the new ground under it lies below
+/// its top (it would flood the island rather than surround it).
+const WATER_OVER_GROUND: f32 = 0.25;
+
+/// Sea and water meshes by name: a `_`-separated word sea, ocean, water or waves, with the suffixes the courses use
+/// (Sea1, SeaB, SeaObj, WaterA, All_water), but not sea rocks, sea plants, seaweed or waterfalls.
+fn is_water_name(n: &str) -> bool {
+    n.to_ascii_lowercase().split(['_', '.']).any(|w| {
+        let sea = w.strip_prefix("sea").is_some_and(|r| r.is_empty() || r == "obj" || r.len() == 1);
+        let water = w.strip_prefix("water").is_some_and(|r| !r.starts_with("fall"));
+        sea || water || matches!(w, "ocean" | "wave" | "waves")
+    })
+}
+
 /// Indexed vertices for a triangle soup (welded at 1 mm).
 fn weld(tris: &[[Vec3; 3]]) -> (Vec<Vec3>, Vec<[u32; 3]>) {
     let mut map: std::collections::HashMap<(i64, i64, i64), u32> = std::collections::HashMap::new();
@@ -204,10 +218,19 @@ impl EditorApp {
                 })
             };
             let all = |_: Vec3, _: Vec3| true;
+            // sea and water stay unless they cut through the new ground: an object is hidden when more than
+            // WATER_OVER_GROUND of the new ground's vertices inside its ground-plane bounds lie below its top
+            let gv: Vec<Vec3> = ground_tris.iter().flatten().copied().collect();
+            let water_cuts = |lo: Vec3, hi: Vec3| {
+                let inn: Vec<&Vec3> = gv.iter().filter(|v| v.x >= lo.x && v.x <= hi.x && v.z >= lo.z && v.z <= hi.z).collect();
+                !inn.is_empty() && inn.iter().filter(|v| v.y < hi.y).count() as f32 > WATER_OVER_GROUND * inn.len() as f32
+            };
+            let (mut water_kept, mut water_hidden) = (0, 0);
             for m in &c.models {
                 let n = &m.inst.name;
                 let backdrop = n.to_ascii_lowercase().contains("backdrop");
-                let skip = (place::Site::kind_of_name(n) == place::SurfaceKind::Skip && !backdrop) ||n.starts_with("SM_USR") || p.keep.iter().any(|k| n.contains(k.as_str()));
+                let water = is_water_name(n);
+                let skip = (place::Site::kind_of_name(n) == place::SurfaceKind::Skip && !backdrop) || n.starts_with("SM_USR") || p.keep.iter().any(|k| n.contains(k.as_str()));
                 let Some(src) = m.source.as_ref().filter(|_| !skip) else { continue };
                 let Some(dir) = src.parent() else { continue };
                 if !dir.to_string_lossy().replace('\\', "/").to_lowercase().ends_with(&c.archive.to_lowercase()) {
@@ -218,10 +241,17 @@ impl EditorApp {
                     if !done.insert(f.clone()) {
                         continue;
                     }
-                    let inside: hide::Inside = if backdrop { &near_rail } else { &all };
+                    let inside: hide::Inside = if backdrop { &near_rail } else if water { &water_cuts } else { &all };
+                    if water {
+                        water_kept += hide::mesh_object_count(&f);
+                    }
                     if let Some((b, k)) = hide::collapse_mesh(&f, ground::inst_xf(&m.inst), inside)? {
                         if backdrop {
                             near_backdrop += k;
+                        }
+                        if water {
+                            water_kept -= k;
+                            water_hidden += k;
                         }
                         let out = arch.join(f.file_name().ok_or("bad file name")?);
                         std::fs::write(&out, b).map_err(|e| format!("{}: {e}", out.display()))?;
@@ -230,7 +260,7 @@ impl EditorApp {
                     }
                 }
             }
-            rep.push(format!("course's own ground and scenery hidden: {objects} mesh objects in {files} files ({near_backdrop} of them backdrop within {NEAR_BACKDROP} units of the rail)"));
+            rep.push(format!("course's own ground and scenery hidden: {objects} mesh objects in {files} files ({near_backdrop} of them backdrop within {NEAR_BACKDROP} units of the rail); sea and water: {water_kept} objects kept, {water_hidden} hidden where they would cover the new ground"));
         }
 
         // 5. the new ground and props as models
@@ -316,14 +346,29 @@ impl EditorApp {
             if main {
                 let tile = navgen::tile_of(&nb)?;
                 let tp = navgen::TileParams { max_slope: p.max_slope, ..navgen::TileParams::from_tile(&nb, &tile) };
+                // the new ground (and the props shape) from the collision just written, trimmed by the tile's agent
+                // radius like a rebuilt course tile (navfit); the untrimmed area is reported for comparison
                 let local = remake::to_space(&ground_tris, inv);
-                let t = navgen::build_tile(&local, &tp)?;
+                let bare = navgen::build_tile(&local, &tp)?;
+                let bw = navgen::rewrap(&nb, &bare)?;
+                let bare_area = navgen::tile_of(&bw)?.open_area(&bw);
+                let (fit, st) = crate::navfit::trim(&terrain::parse_collision(&cb)?, &crate::navfit::Agent::of(&tp));
+                let t = navgen::build_tile(&fit, &tp)?;
                 let mut w = navgen::rewrap(&nb, &t)?;
                 let nt = navgen::tile_of(&w)?;
                 let v = navgen::validate(&w, &nt, tp.winding)?;
                 let keep: Vec<Vec3> = spawn_pts.iter().map(|q| inv.transform_point3(*q)).collect();
                 let (closed, all) = if prop_tris.is_empty() { (0, nt.poly_count) } else { nt.close_under(&mut w, &remake::to_space(&prop_tris, inv), &keep) };
-                rep.push(format!("navmesh {}: rebuilt from the new ground: {v}; {closed} of {all} polygons closed under props; {} -> {} bytes", m.inst.name, nb.len(), w.len()));
+                let area = nt.open_area(&w);
+                rep.push(format!(
+                    "navmesh {}: rebuilt from the new ground: {v}; {closed} of {all} polygons closed under props; open ground {area:.0} square units against {bare_area:.0} without the agent margin ({:+.1}%; radius {:.2}, {} in the margin); {} -> {} bytes",
+                    m.inst.name,
+                    (area / bare_area.max(1e-3) - 1.0) * 100.0,
+                    tp.walkable.1,
+                    st.dropped_margin,
+                    nb.len(),
+                    w.len()
+                ));
                 nb = w;
             } else if p.replace_course {
                 let tile = navgen::tile_of(&nb)?;
@@ -360,6 +405,18 @@ mod tests {
         let (v, t) = super::weld(&[[a, b, c], [b, d, c], [a, a, b]]);
         assert_eq!(v.len(), 4);
         assert_eq!(t.len(), 2);
+    }
+
+    #[test]
+    fn sea_and_water_names() {
+        assert!(super::is_water_name("SM_ENV_003_1_Ground1_Sea") && super::is_water_name("SM_ENV_001_1_Water2") && super::is_water_name("SM_ENV_005_Waves"));
+        assert!(!super::is_water_name("SM_ENV_003_1_Seaweed") && !super::is_water_name("SM_ENV_001_1_Ground"));
+        for n in ["SM_ENV_003_1_SeaObj_LightmapUV", "SM_ENV_003_2_SeaB", "SM_ENV_009_1_Sea2", "SM_ENV_010_1_WaterA", "SM_ENV_006_1_All_water"] {
+            assert!(super::is_water_name(n), "{n}");
+        }
+        for n in ["SM_ENV_003_1_Searock1", "SM_ENV_004_1_Seaplantset1", "SM_ENV_005_1_Waterfall"] {
+            assert!(!super::is_water_name(n), "{n}");
+        }
     }
 
     #[test]
