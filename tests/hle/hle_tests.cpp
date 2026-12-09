@@ -2790,6 +2790,17 @@ static void test_padfx() {
   CHECK(settings::get("atmos_fog") == "");
   settings::set("gfx_aniso", "16");          // a write keeps the retired lines in the file
   { std::ifstream in(f); std::stringstream ss; ss << in.rdbuf(); CHECK(ss.str().find("atmos_fog=1") != std::string::npos && ss.str().find("gfx_aniso=16") != std::string::npos); }
+  // Shadow resolution is back (2026-12-08, docs/hd-shadows.md): not retired, saved, exported to SNAP_SHADOW_RES as a live row, and "default" leaves the variable alone
+  _putenv_s("SNAP_SHADOW_RES", "");
+  CHECK(!settings::is_retired("gfx_shadow_res") && settings::is_retired("gfx_shadow_dist"));
+  settings::set("gfx_shadow_res", "2048");
+  CHECK(settings::get("gfx_shadow_res") == "2048" && std::getenv("SNAP_SHADOW_RES") && std::string(std::getenv("SNAP_SHADOW_RES")) == "2048");
+  settings::forget_exported_env();
+  settings::set("gfx_shadow_res", "default");
+  settings::apply(true);
+  CHECK(!std::getenv("SNAP_SHADOW_RES") || !*std::getenv("SNAP_SHADOW_RES"));
+  settings::forget_exported_env();
+  _putenv_s("SNAP_SHADOW_RES", "");
   settings::forget_exported_env();
   _putenv_s("SNAP_ANISO", "");
   // Look (owner 2026-11-15, kept as the default in the option audit 2026-12-08): an existing profile with no saved Look gets the Enhanced column for every key it never saved, keeps the keys it did save,

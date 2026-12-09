@@ -869,6 +869,9 @@ void build_pages() {
     p.items.push_back(choice("Anisotropic filtering", "gfx_aniso", S_CFG, snapdef::def("SNAP_ANISO"),
                              {{"0", "Off (the game's own)"}, {"2", "2x"}, {"4", "4x"}, {"8", "8x"}, {"16", "16x"}},
                              "Keeps ground and walls sharp at shallow angles. 16x costs almost nothing on a PC graphics card."));
+    p.items.push_back(choice("Shadow resolution", "gfx_shadow_res", S_CFG, "default",
+                             {{"default", "1024 (the game's own)"}, {"2048", "2048"}, {"4096", "4096"}},
+                             "Size of the moving shadow map. Higher gives crisper shadow edges and uses more video memory. Photo scores do not change."));
     g.pages.push_back(p);
   }
   // Upscaling

@@ -11,6 +11,7 @@ Every player option and where it lives: the launcher page, the F1 menu tab and s
 | Performance scaling | `gfx_upscale_quality` | Picture | Graphics / Picture quality | Quality | `--set gfx_upscale_quality` | restart |
 | Sharpening | `gfx_sharpen` | Picture | Graphics / Picture quality | Quality | `--set gfx_sharpen` | live |
 | Anisotropic filtering | `gfx_aniso` | Detail | Graphics / Textures | Output | `--set gfx_aniso` | live |
+| Shadow resolution | `gfx_shadow_res` | Detail | Graphics / Shadows | - | `--set gfx_shadow_res` | live |
 | HDR output | `gfx_hdr` | Upscaling | Graphics / HDR | Output | `--set gfx_hdr` | live |
 | HDR peak brightness | `gfx_hdr_peak` | - | Graphics / HDR | Output | `--set gfx_hdr_peak` | live |
 | HDR paper white | `gfx_hdr_paper` | - | Graphics / HDR | Output | `--set gfx_hdr_paper` | live |

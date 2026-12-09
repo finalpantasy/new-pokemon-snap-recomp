@@ -349,6 +349,11 @@ std::vector<Opt>& graphics_opts() {
       {"gfx_aniso", "Anisotropic filtering", kChoice, kLive,
        "Keeps ground and walls sharp when you look at them from a shallow angle. The original game does not force any (Off keeps its own filtering); 16x costs almost nothing on a PC GPU.",
        snapdef::def("SNAP_ANISO"), {{"0", "Off (1x)"}, {"2", "2x"}, {"4", "4x"}, {"8", "8x"}, {"16", "16x"}}, 0, 0, "", "SNAP_ANISO", nullptr, nullptr, nullptr, "SNAP_ANISO"},
+      {"", "Shadows", kSection, kLive, "", ""},
+      {"gfx_shadow_res", "Shadow resolution", kChoice, kLive,
+       "Size of the moving shadow map, the one shadow that follows the Pokemon and the camera. The game uses 1024. Higher gives crisper shadow edges and uses more video memory. "
+       "Trees, rocks and ground shadows are baked into the course and do not change. Photo scores are the same at every size.", "default",
+       {{"default", "1024 (the game's own)"}, {"2048", "2048"}, {"4096", "4096"}}, 0, 0, "", "SNAP_SHADOW_RES"},
       {"", "HDR", kSection, kLive, "", ""},
       // HDR mode (2026-11-14): was an on/off toggle that stored 1, which nvn_hdr.cpp reads as hdr10, so old saves keep working
       {"gfx_hdr", "HDR output", kChoice, kLive,
