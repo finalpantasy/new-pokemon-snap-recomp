@@ -15,6 +15,7 @@
 28.63 expect_when gfx_sharpen live
 28.64 expect_when gfx_aniso live
 28.645 expect_when gfx_shadow_res live
+28.646 expect_when gfx_shadow_dist live
 28.65 expect_when photo_export restart
 28.66 expect_when hd_photos restart
 # performance overlay (runtime/ui/ui_fps.cpp): default Off, live; F3 cycles Off -> FPS -> Detailed (F3 is not bound by default)
@@ -96,6 +97,13 @@
 29.98692 expect_opt gfx_profile enhanced
 29.98693 opt gfx_shadow_res default
 29.98694 expect_opt gfx_shadow_res default
+# Shadow distance (docs/hd-shadows.md): a live row, default 1x = the key erased, not part of any preset
+29.98695 expect_opt gfx_shadow_dist default
+29.98696 opt gfx_shadow_dist 2
+29.98697 expect_opt gfx_shadow_dist 2
+29.98698 expect_opt gfx_profile enhanced
+29.98699 opt gfx_shadow_dist default
+29.986995 expect_opt gfx_shadow_dist default
 29.9867 expect_pending 0
 # values that stay set for the restart (stage 2 checks them)
 30 opt gfx_render_scale 1.50
@@ -103,6 +111,7 @@
 30.4 opt gfx_aniso 8
 30.6 opt gfx_sharpen 0.50
 30.7 opt gfx_shadow_res 4096
+30.75 opt gfx_shadow_dist 4
 31.4 opt frame_cap 60
 31.405 expect_when vsync live
 31.406 opt vsync adaptive
