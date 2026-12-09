@@ -6,7 +6,7 @@
 use super::*;
 use crate::import::SceneNode;
 use crate::remake::{self, Project, Role};
-use crate::{hide, import, import_pack, navgen, terrain};
+use crate::{hide, import, import_pack, navgen, seafill, terrain};
 use glam::Vec3;
 use std::path::Path;
 
@@ -202,6 +202,7 @@ impl EditorApp {
         let c = self.loaded.as_ref().unwrap();
         let arch = root.join(edit::sanitize_pack(&p.pack)).join(c.archive.replace('/', std::path::MAIN_SEPARATOR_STR));
         std::fs::create_dir_all(&arch).map_err(|e| e.to_string())?;
+        let mut kept_water: Vec<(String, seafill::Water)> = vec![];
         if p.replace_course {
             let mut done = std::collections::BTreeSet::new();
             let (mut objects, mut files, mut near_backdrop) = (0, 0, 0);
@@ -237,6 +238,7 @@ impl EditorApp {
                     continue;
                 }
                 let Ok(modl) = ssbh_data::prelude::ModlData::from_file(src) else { continue };
+                let mut whole = water;
                 for f in hide::mesh_files(dir, &modl.mesh_file_name) {
                     if !done.insert(f.clone()) {
                         continue;
@@ -252,11 +254,20 @@ impl EditorApp {
                         if water {
                             water_kept -= k;
                             water_hidden += k;
+                            whole = false;
                         }
                         let out = arch.join(f.file_name().ok_or("bad file name")?);
                         std::fs::write(&out, b).map_err(|e| format!("{}: {e}", out.display()))?;
                         files += 1;
                         objects += k;
+                    }
+                }
+                // water kept whole: its surface, for the sea fill below
+                if whole {
+                    match seafill::load_water(src, ground::inst_xf(&m.inst)) {
+                        Ok(w) if !w.tris.is_empty() => kept_water.push((n.clone(), w)),
+                        Ok(_) => {}
+                        Err(e) => rep.push(format!("  sea fill: {n}: {e}")),
                     }
                 }
             }
@@ -294,6 +305,50 @@ impl EditorApp {
             match &p.props {
                 Some(layer) => rep.extend(import_layer(self, &prop_nodes, layer, format!("SM_USR_Leg{leg}Props"), None)?),
                 None => rep.push("props: the scene has props but the project has no \"props\" layer; skipped".into()),
+            }
+        }
+
+        // 5b. sea fill: the kept sea is often a ring around the old shoreline; where the new island stops short of it,
+        // a flat sheet of the sea's own material at the sea's height covers the hole (seafill)
+        if !kept_water.is_empty() && !ground_tris.is_empty() {
+            let waters: Vec<seafill::Water> = kept_water.iter().map(|(_, w)| seafill::Water { tris: w.tris.clone(), uvs: w.uvs.clone(), material: w.material.clone() }).collect();
+            let (tname, big) = kept_water.iter().max_by(|a, b| seafill::area(&a.1).total_cmp(&seafill::area(&b.1))).unwrap();
+            match seafill::measure(&waters, &ground_tris) {
+                Some(f) if f.gap_cells > 0 && !big.material.is_empty() => {
+                    let mut part = import::Part { material: "Sea".into(), ..Default::default() };
+                    for (t, uv) in f.tris.iter().zip(&f.uvs) {
+                        for k in 0..3 {
+                            part.indices.push(part.positions.len() as u32);
+                            part.positions.push(t[k].to_array());
+                            part.normals.push([0.0, 1.0, 0.0]);
+                            part.uvs.push(uv[k].to_array());
+                        }
+                    }
+                    let spec = scenery::Spec {
+                        file: p.scene.as_ref().map(|s| p.resolve(s)).unwrap_or_default(),
+                        name: format!("SM_USR_Leg{leg}Sea"),
+                        template: tname.clone(),
+                        materials: vec![format!("Sea={}", big.material)],
+                        scale: 1.0,
+                        place: (Vec3::ZERO, 0.0),
+                        parts: Some(vec![part]),
+                        color: None,
+                        absolute: true,
+                        skip_ground_files: true,
+                    };
+                    let (Some(c), Ok(data)) = (&mut self.loaded, &self.data) else { return Err("no course loaded".into()) };
+                    let r = import_pack::import_into(data, c, &spec, Vec3::ZERO, 0.0, None, root, &p.pack);
+                    self.history = History::default();
+                    self.ov_dirty = true;
+                    self.geo_dirty = true;
+                    rep.extend(r?);
+                    rep.push(format!(
+                        "sea fill: {} cells of {:.1} units around the new ground had neither water nor new ground ({} cells water, {} new ground; {:.0}..{:.0} x {:.0}..{:.0}); filled with {} triangles of {} ({}) at height {:.2}",
+                        f.gap_cells, f.cell, f.water_cells, f.ground_cells, f.lo.x, f.hi.x, f.lo.y, f.hi.y, f.tris.len(), big.material, tname, f.level
+                    ));
+                }
+                Some(f) => rep.push(format!("sea fill: none needed (the kept sea meets the new ground all round; {} water cells of {:.1} units)", f.water_cells, f.cell)),
+                None => {}
             }
         }
 

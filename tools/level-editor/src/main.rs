@@ -38,6 +38,7 @@ mod place;
 mod procgen;
 mod render;
 mod scenery;
+mod seafill;
 mod terrain;
 
 use edit::Sel;

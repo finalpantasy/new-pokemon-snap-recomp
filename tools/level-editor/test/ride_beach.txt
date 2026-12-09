@@ -24,6 +24,8 @@ wait ride>=30 timeout=150
 @f0 30 shot=10
 repeat @f90 @f3000 120 6 A
 @f300 30 shot=10
+wait ride>=96 timeout=240
+@f0 30 shot=10
 wait ride_end timeout=240
 @f0 30 shot=10
 repeat @f120 @f60000 90 8 A
