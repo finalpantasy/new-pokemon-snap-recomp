@@ -3,6 +3,7 @@
 #include <windows.h>
 #include <tlhelp32.h>
 
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -205,8 +206,61 @@ extern "C" void snap_intro_rail(uint64_t R);   // host/mods/introskip.cpp (skip 
 extern "C" void snap_intro_film(int film);   // host/mods/introskip.cpp (end of course, once no photo can be taken)
 extern "C" bool snap_mods_rail_speed(float prog, double *f);   // runtime/mods/mods.cpp: pack.json "rail_speed" for the course being ridden
 
+// Test aid, off by default. SNAP_SPAWN_TRACE=hex[,hex...] (u32 values such as a spawn's entity hash, node id and
+// component id, see the level editor's LE_SPAWN_RECORDS dump): each time rail progress first passes one of the marks
+// in SNAP_SPAWN_TRACE_AT (default "2,10,20"), the process's committed readable memory is scanned for every value and
+// the hit count and first addresses are logged as "[spawntrace]". A value that only sits in the loaded level file
+// (two hits per copy of the file) was never copied into a live object; a spawned Pokemon adds hits of its own.
+static void spawn_trace(float prog) {
+    static std::vector<uint32_t> vals;
+    static std::vector<float> marks;
+    static size_t next = 0;
+    static int state = 0;   // 0 unread, 1 on, 2 off
+    if (state == 0) {
+        state = 2;
+        const char *e = getenv("SNAP_SPAWN_TRACE");
+        if (!e || !*e) return;
+        for (const char *p = e; *p;) { char *end; unsigned long v = strtoul(p, &end, 16); if (end == p) break; vals.push_back((uint32_t)v); p = *end == ',' ? end + 1 : end; }
+        const char *a = getenv("SNAP_SPAWN_TRACE_AT");
+        for (const char *p = a && *a ? a : "2,10,20"; *p;) { char *end; double v = strtod(p, &end); if (end == p) break; marks.push_back((float)v); p = *end == ',' ? end + 1 : end; }
+        if (!vals.empty()) state = 1;
+        fprintf(stderr, "[spawntrace] on: %zu values, %zu marks\n", vals.size(), marks.size());
+    }
+    if (state != 1 || next >= marks.size() || prog < marks[next]) return;
+    const float mark = marks[next++];
+    static std::vector<uint8_t> filt(65536, 0);
+    for (uint32_t v : vals) filt[(v ^ (v >> 16)) & 0xffff] = 1;
+    const auto t0 = std::chrono::steady_clock::now();
+    std::vector<size_t> n(vals.size(), 0);
+    std::vector<std::vector<uintptr_t>> at(vals.size());
+    size_t scanned = 0;
+    MEMORY_BASIC_INFORMATION mbi;
+    for (uintptr_t p = 0x10000; VirtualQuery((void *)p, &mbi, sizeof mbi) == sizeof mbi; p = (uintptr_t)mbi.BaseAddress + mbi.RegionSize) {
+        const DWORD pr = mbi.Protect & 0xff;
+        const bool readable = pr == PAGE_READWRITE || pr == PAGE_READONLY || pr == PAGE_WRITECOPY || pr == PAGE_EXECUTE_READWRITE || pr == PAGE_EXECUTE_READ;
+        // write-combined or uncached pages (GPU mappings) read very slowly: skipped
+        if (mbi.State != MEM_COMMIT || !readable || (mbi.Protect & (PAGE_GUARD | PAGE_NOCACHE | PAGE_WRITECOMBINE))) continue;
+        if (scanned > (24ull << 30)) { fprintf(stderr, "[spawntrace] stopped after 24 GiB\n"); break; }
+        const uint32_t *w = (const uint32_t *)mbi.BaseAddress;
+        const size_t cnt = mbi.RegionSize / 4;
+        scanned += mbi.RegionSize;
+        for (size_t i = 0; i < cnt; ++i) {
+            if (!(filt[(w[i] ^ (w[i] >> 16)) & 0xffff])) continue;
+            for (size_t k = 0; k < vals.size(); ++k)
+                if (w[i] == vals[k]) { if (at[k].size() < 12) at[k].push_back((uintptr_t)(w + i)); ++n[k]; }
+        }
+    }
+    for (size_t k = 0; k < vals.size(); ++k) {
+        std::string s;
+        for (uintptr_t a : at[k]) { char b[24]; snprintf(b, sizeof b, " %llx", (unsigned long long)a); s += b; }
+        fprintf(stderr, "[spawntrace] progress %.2f (mark %g): %08x x%zu at%s\n", prog, mark, vals[k], n[k], s.c_str());
+    }
+    fprintf(stderr, "[spawntrace] scanned %zu MiB in %.1f s\n", scanned >> 20, std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
+}
+
 static void neo_speed_impl(Cpu *c) {
     snap_intro_rail(c->x[19]);
+    if (c->x[19] && !IsBadReadPtr((void *)(c->x[19] + 0x70), 4)) spawn_trace(*(float *)(c->x[19] + 0x70));
     if (hle::input::route_on() && c->x[19] && !IsBadReadPtr((void *)(c->x[19] + 0x70), 4)) hle::input::route_rail(c->x[19], *(float *)(c->x[19] + 0x70));
     if (!g_neo_inited) neo_init();
     // the factor: SNAP_NEO_SPEED when set (a tester's override), else the active pack's "rail_speed" for this course; neither: untouched

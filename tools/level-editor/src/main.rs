@@ -156,7 +156,7 @@ fn add_models(data: &mut course::DataRoot, name: &str, variant: u32, adds: &[(St
         let (li, ei, p) = found.ok_or_else(|| format!("no model instance named {model}"))?;
         println!("clone {model} (level {li}, entity {ei}) to {p}{}", mesh.map(|m| format!(" showing {m}")).unwrap_or_default());
         let names = mesh.map(|m| vec![(5, 1, m.to_string())]).unwrap_or_default();
-        per_level.entry(li).or_default().push(grow::Add { entity: ei, set: vec![(5, 3, p.to_array().to_vec())], names, lists: vec![] });
+        per_level.entry(li).or_default().push(grow::Add { entity: ei, set: vec![(5, 3, p.to_array().to_vec())], names, lists: vec![], conds_from: None, drop_path: false });
     }
     for (li, a) in &per_level {
         let l = &mut lc.levels[*li];
@@ -954,6 +954,17 @@ fn selftest(data: &mut course::DataRoot, name: &str, variant: u32) -> Result<boo
             let last = re.spawns.last().ok_or("no spawns")?;
             grown_ok &= re.spawns.len() == n_spawns + 1 && Vec3::from(last.pos).distance(spos) < 1e-4 && last.label == lc.levels[li].spawns[own].label;
             println!("  {}: {} spawns (was {n_spawns}), copy {} at {:?}", re.name, re.spawns.len(), last.label, last.pos);
+            // the copy takes the conditions of a spawn that is out from the ride's start and has no path link
+            let donor = lc.levels[li].start_conds.ok_or("no start-condition spawn")?;
+            let (cc, cpath) = level::spawn_conds(&b, last.entity_idx).ok_or("copy has no spawn")?;
+            let (dc, _) = level::spawn_conds(&b, donor).ok_or("donor has no spawn")?;
+            let src_path = level::spawn_conds(&b, lc.levels[li].spawns[own].entity_idx).is_some_and(|x| x.1);
+            println!("  copy conditions {cc:x?} (start spawn {donor}: {dc:x?}), path link {cpath} (source {src_path})");
+            // the copy is named by the same event items as its source (root list 4)
+            let refs = |e: u32| level::node_of(&b, e).map(|n| level::find_refs(&b, n).iter().filter(|r| r.contains(" root.4[")).count()).unwrap_or(0);
+            let (sr, cr) = (refs(lc.levels[li].spawns[own].entity), refs(last.entity));
+            grown_ok &= sr > 0 && cr == sr;
+            println!("  event items naming the source: {sr}, naming the copy: {cr}");
         }
     }
     check("grown files re-parse with the copies", grown_ok, format!("{} files", files.len()));
@@ -1543,6 +1554,29 @@ fn main() {
                 let added = sp.pos_off.is_some_and(|o| o >= level::VBASE);
                 let path: Vec<String> = sp.path_idx.and_then(|k| l.paths.get(k)).map(|p| p.segments.iter().flatten().map(|q| format!("{:.1},{:.1},{:.1}", q[0], q[1], q[2])).collect()).unwrap_or_default();
                 s += &format!("spawn\t{}\t{i}\t{}\t{:.2}\t{:.2}\t{:.2}\t{}\t{}\t{}\t{}\n", l.name, sp.label, sp.pos[0], sp.pos[1], sp.pos[2], added as u8, sp.alive as u8, sp.pos_from_path as u8, path.join(" "));
+            }
+        }
+        let _ = std::fs::write(&out, s);
+    }
+    // test aid: LE_SPAWN_RECORDS=<file> writes every spawn component's raw fields for each level
+    if let (Ok(out), Some(c)) = (std::env::var("LE_SPAWN_RECORDS"), ed.loaded.as_ref()) {
+        let mut s: String = c.levels.iter().map(|l| format!("level {}\n{}", l.name, level::spawn_records(&l.data))).collect();
+        // LE_EVT=k,0xid,...: event-graph nodes of the map level, by index or id
+        for k in std::env::var("LE_EVT").unwrap_or_default().split(',').filter(|k| !k.is_empty()) {
+            for l in c.levels.iter().filter(|l| l.name.starts_with("LV_MAP")) {
+                let i = match k.strip_prefix("0x") {
+                    Some(h) => u32::from_str_radix(h, 16).ok().and_then(|v| level::event_index(&l.data, v)),
+                    None => k.parse().ok(),
+                };
+                s += &i.map(|i| level::event_dump(&l.data, i)).unwrap_or_else(|| format!("event {k}: not found\n"));
+            }
+        }
+        // LE_FIND=hex,hex,...: where each value sits in every level
+        for v in std::env::var("LE_FIND").unwrap_or_default().split(',').filter_map(|h| u32::from_str_radix(h.trim_start_matches("0x"), 16).ok()) {
+            for l in &c.levels {
+                for r in level::find_refs(&l.data, v) {
+                    s += &format!("find {v:#x} {} {r}\n", l.name);
+                }
             }
         }
         let _ = std::fs::write(&out, s);

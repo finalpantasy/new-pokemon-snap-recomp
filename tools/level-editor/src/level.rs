@@ -91,6 +91,8 @@ pub struct Level {
     pub spawns: Vec<Spawn>,
     pub rail: Option<u32>,
     pub species: Vec<u32>,
+    /// Entity whose spawn conditions added spawn copies take (see `start_conds_donor`).
+    pub start_conds: Option<usize>,
     pub env_params: Vec<String>,
     /// Working copy of the file. Edits patch floats in place, so unedited data stays byte-identical.
     pub data: Vec<u8>,
@@ -263,6 +265,7 @@ pub fn parse(bytes: &[u8], file: &str) -> Result<Level, String> {
             lv.rail = node_entity.get(&node).copied().filter(|e| path_by_entity.contains_key(e));
         }
     }
+    lv.start_conds = lv.rail.and_then(|r| start_conds_donor(bytes, r));
     lv.species = root.u32s(11);
     if let Some(env) = root.table(13) {
         lv.env_params = env.tables(1).iter().filter_map(|p| p.str(0).map(str::to_string)).collect();
@@ -341,10 +344,12 @@ impl Level {
                 set: vec![(5, 3, m.pos.to_vec()), (5, 4, m.rot.to_vec()), (5, 5, m.scale.to_vec())],
                 names: vec![],
                 lists: vec![],
+                conds_from: None,
+                drop_path: false,
             });
         }
         for s in self.spawns.iter().filter(|s| s.alive_off.is_some() && s.alive) {
-            out.push(crate::grow::Add { entity: s.entity_idx, set: vec![(10, 1, s.pos.to_vec()), (10, 2, s.rot.to_vec())], names: vec![], lists: vec![] });
+            out.push(crate::grow::Add { entity: s.entity_idx, set: vec![(10, 1, s.pos.to_vec()), (10, 2, s.rot.to_vec())], names: vec![], lists: vec![], conds_from: None, drop_path: false });
         }
         out
     }
@@ -424,4 +429,166 @@ impl Level {
             "other"
         }
     }
+}
+
+/// Test aid: every spawn component's fields as text (one line per spawn entity, then one per record and link), with
+/// the number of places in the file that hold the entity's hash or node id. Slot types follow the inferred schema.
+pub fn spawn_records(bytes: &[u8]) -> String {
+    let buf = Buf(bytes);
+    let Some(root) = buf.root() else { return String::new() };
+    let nodes = root.tables(3);
+    let node_of: HashMap<u32, u32> = nodes.iter().filter_map(|n| Some((n.u32(2)?, n.u32(1)?))).collect();
+    let count = |v: u32| (0..bytes.len() / 4).filter(|i| u32::from_le_bytes(bytes[4 * i..4 * i + 4].try_into().unwrap()) == v).count();
+    let field = |t: &Table, s: usize| -> String {
+        match s {
+            9 | 11 => format!("{:?}", t.str(s).unwrap_or("")),
+            3..=8 | 14 | 15 => format!("{}", t.f32(s).unwrap_or(f32::NAN)),
+            13 | 16 | 18 | 19 | 24 | 26 => format!("{}", t.u8(s).unwrap_or(0)),
+            _ => format!("{:#x}", t.u32(s).unwrap_or(0)),
+        }
+    };
+    let mut out = String::new();
+    for (ei, e) in root.tables(2).iter().enumerate() {
+        let hash = e.u32(1).unwrap_or(0);
+        let comps: Vec<(usize, Table)> = e.tables(0).iter().filter_map(component_body).collect();
+        let Some((_, t)) = comps.iter().find(|c| c.0 == 10) else { continue };
+        let kinds: Vec<String> = comps.iter().map(|c| c.0.to_string()).collect();
+        let node = node_of.get(&hash).copied().unwrap_or(0);
+        out += &format!(
+            "entity {ei} hash {hash:#x} (seen {}) node {node:#x} (seen {}) kinds [{}] s0 {:#x} s5 {:?}\n",
+            count(hash),
+            count(node),
+            kinds.join(","),
+            t.table(0).and_then(|x| x.u32(0)).unwrap_or(0),
+            t.u8(5)
+        );
+        for r in t.tables(3) {
+            let f: Vec<String> = (0..r.slot_count()).filter(|&s| r.has(s)).map(|s| format!("{s}={}", field(&r, s))).collect();
+            out += &format!("  rec {}\n", f.join(" "));
+        }
+        for r in t.tables(4) {
+            let f: Vec<String> = (0..r.slot_count())
+                .filter(|&s| r.has(s))
+                .map(|s| if s == 1 { format!("1={}", r.u8(1).unwrap_or(0)) } else { format!("{s}={:#x}", r.u32(s).unwrap_or(0)) })
+                .collect();
+            out += &format!("  link {}\n", f.join(" "));
+        }
+    }
+    out
+}
+
+/// Test aid: where a u32 value appears in a levelb, as the schema path of the smallest table or scalar vector that
+/// holds it (`?` when none does). Walks every table reachable from the root by the inferred schema.
+pub fn find_refs(bytes: &[u8], v: u32) -> Vec<String> {
+    let schema = crate::grow::Schema::levelb();
+    let buf = Buf(bytes);
+    let Some(root) = buf.root() else { return vec![] };
+    let mut spans: Vec<(usize, usize, String)> = vec![];
+    fn walk(schema: &crate::grow::Schema, t: Table, ty: &str, path: String, spans: &mut Vec<(usize, usize, String)>) {
+        spans.push((t.pos, t.pos + t.inline_size(), path.clone()));
+        for s in 0..t.slot_count() {
+            let Some(ft) = schema.field_type(ty, s) else { continue };
+            let inner = ft.trim_matches(|c| c == '[' || c == ']');
+            let is_table = inner.starts_with("levelb_") || inner == "LevelData";
+            if !is_table {
+                if let (true, Some((p, n))) = (ft.starts_with('['), t.vec(s)) {
+                    spans.push((p, p + 4 * n, format!("{path}.{s}[]")));
+                }
+                continue;
+            }
+            if ft.starts_with('[') {
+                for (i, c) in t.tables(s).into_iter().enumerate() {
+                    walk(schema, c, inner, format!("{path}.{s}[{i}]"), spans);
+                }
+            } else if let Some(c) = t.table(s) {
+                walk(schema, c, inner, format!("{path}.{s}"), spans);
+            }
+        }
+    }
+    walk(&schema, root, "LevelData", "root".into(), &mut spans);
+    let mut out = vec![];
+    for i in 0..bytes.len() / 4 {
+        let o = 4 * i;
+        if u32::from_le_bytes(bytes[o..o + 4].try_into().unwrap()) != v {
+            continue;
+        }
+        let best = spans.iter().filter(|s| s.0 <= o && o < s.1).min_by_key(|s| s.1 - s.0);
+        out.push(match best {
+            Some(s) => format!("{o:#x} {} +{}", s.2, o - s.0),
+            None => format!("{o:#x} ?"),
+        });
+    }
+    out
+}
+
+/// Test aid: root list 4 entry `k` (an event-graph node: id in s0, items in s1) with every item's tag, kind slot and
+/// raw u32 fields.
+pub fn event_dump(bytes: &[u8], k: usize) -> String {
+    let buf = Buf(bytes);
+    let Some(e) = buf.root().and_then(|r| r.tables(4).get(k).copied()) else { return format!("event {k}: none\n") };
+    let mut out = format!("event {k} id {:#x} items {}\n", e.u32(0).unwrap_or(0), e.tables(1).len());
+    for (i, it) in e.tables(1).iter().enumerate() {
+        let tag = it.u8(0).unwrap_or(0);
+        let body = component_body(it);
+        let f = body
+            .map(|(s, t)| {
+                let v: Vec<String> = (0..t.slot_count()).filter(|&q| t.has(q)).map(|q| format!("{q}={:#x}", t.u32(q).unwrap_or(0))).collect();
+                format!("kind {s} {}", v.join(" "))
+            })
+            .unwrap_or_default();
+        out += &format!("  [{i}] tag {tag} {f}\n");
+    }
+    out
+}
+
+/// Test aid: index in root list 4 of the event-graph node with id `id`.
+pub fn event_index(bytes: &[u8], id: u32) -> Option<usize> {
+    Buf(bytes).root()?.tables(4).iter().position(|e| e.u32(0) == Some(id))
+}
+
+/// The spawn whose appear conditions are exactly the signal the rail sets at its first point record, as an index in
+/// the root entity list. A Pokémon spawn lists its appear conditions in s4 as (signal hash s0, test s1, value s2). The
+/// rail's point records name event-graph nodes (root list 4 by id), and a kind 3 item there sets a signal (s0) to a
+/// value (s1): Florio leg 1 sets 0x07444cbb = 1 at its first point and spawns that need only that signal (the Pichu
+/// group, 1:0) are out from the start. Copies take these conditions, so they show whatever their source waits for.
+pub fn start_conds_donor(bytes: &[u8], rail: u32) -> Option<usize> {
+    let root = Buf(bytes).root()?;
+    let ents = root.tables(2);
+    fn body<'a>(e: &Table<'a>, kind: usize) -> Option<Table<'a>> { e.tables(0).iter().filter_map(component_body).find(|c| c.0 == kind).map(|c| c.1) }
+    let rail_t = ents.iter().filter(|e| e.u32(1) == Some(rail)).find_map(|e| body(e, 8))?;
+    let events = root.tables(4);
+    let seg = rail_t.tables(1).into_iter().next()?;
+    for rec in seg.tables(2) {
+        for item in rec.tables(0) {
+            let Some(id) = item.u32(1) else { continue };
+            let Some(ev) = events.iter().find(|e| e.u32(0) == Some(id)) else { continue };
+            for it in ev.tables(1) {
+                let Some((3, set)) = component_body(&it) else { continue };
+                let (key, val) = (set.u32(0)?, set.u32(1).unwrap_or(0));
+                let donor = ents.iter().position(|e| {
+                    body(e, 10).is_some_and(|sp| {
+                        let c = sp.tables(4);
+                        c.len() == 1 && c[0].u32(0) == Some(key) && c[0].u32(2).unwrap_or(0) == val && c[0].u8(1).unwrap_or(0) == 0
+                    })
+                });
+                if donor.is_some() {
+                    return donor;
+                }
+            }
+        }
+    }
+    None
+}
+
+/// A spawn entity's appear conditions (signal, test, value) and whether any of its records links a path.
+pub fn spawn_conds(bytes: &[u8], entity: usize) -> Option<(Vec<(u32, u8, u32)>, bool)> {
+    let e = *Buf(bytes).root()?.tables(2).get(entity)?;
+    let sp = e.tables(0).iter().filter_map(component_body).find(|c| c.0 == 10)?.1;
+    let conds = sp.tables(4).iter().map(|c| (c.u32(0).unwrap_or(0), c.u8(1).unwrap_or(0), c.u32(2).unwrap_or(0))).collect();
+    Some((conds, sp.tables(3).iter().any(|r| r.has(2))))
+}
+
+/// The scene node id of the entity with hash `hash`.
+pub fn node_of(bytes: &[u8], hash: u32) -> Option<u32> {
+    Buf(bytes).root()?.tables(3).iter().find(|n| n.u32(2) == Some(hash))?.u32(1)
 }

@@ -135,6 +135,8 @@ pub fn import_into(data: &DataRoot, lc: &mut LoadedCourse, spec: &scenery::Spec,
         names: vec![(5, 1, spec.name.clone())],
         // the instance lists one lightmap (s17) and one s23 entry per model entry, in model order
         lists: vec![(5, 17, built.shapes.clone()), (5, 23, built.shapes.clone())],
+        conds_from: None,
+        drop_path: false,
     };
     let unpacked = data.root.join(&lc.archive);
     let l = &mut lc.levels[li];

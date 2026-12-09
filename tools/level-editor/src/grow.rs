@@ -64,6 +64,12 @@ pub struct Add {
     /// first element per name, each with its string field 0 set to the name. A model instance keeps one entry per model
     /// entry in its s17 (lightmap) and s23 lists; a new model needs lists that match its own shapes.
     pub lists: Vec<(usize, usize, Vec<String>)>,
+    /// Spawn clones only: point the clone's appear conditions (spawn s4) at those of this entity's spawn (index in the
+    /// root entity list), so the copy appears when that spawn does instead of when its source does.
+    pub conds_from: Option<usize>,
+    /// Spawn clones only: give every spawn record its own copy without the path link (record s2), so the copy stays at
+    /// its own place instead of walking its source's route.
+    pub drop_path: bool,
 }
 
 /// Appends a FlatBuffers string (u32 length, bytes, NUL) and returns its position.
@@ -105,6 +111,14 @@ impl Block {
     fn put_u32(&mut self, at: usize, v: u32) {
         let i = at - self.base;
         self.bytes[i..i + 4].copy_from_slice(&v.to_le_bytes());
+    }
+    fn put_u16(&mut self, at: usize, v: u16) {
+        let i = at - self.base;
+        self.bytes[i..i + 2].copy_from_slice(&v.to_le_bytes());
+    }
+    fn get_u32(&self, at: usize) -> u32 {
+        let i = at - self.base;
+        u32::from_le_bytes(self.bytes[i..i + 4].try_into().unwrap())
     }
     fn put_i32(&mut self, at: usize, v: i32) {
         self.put_u32(at, v as u32);
@@ -212,6 +226,8 @@ pub fn grow(bytes: &[u8], adds: &[Add]) -> Result<(Vec<u8>, Vec<Added>), String>
         let mut used2 = used.clone();
         let mut blk = Block { base: p_ins, bytes: vec![] };
         out_ids.clear();
+        // (source node id, copy node id)
+        let mut node_pairs: Vec<(u32, u32)> = vec![];
         // vectors first (they reference everything else in the block)
         blk.align(4);
         let ev = blk.reserve(4 + 4 * (ents.len() + adds.len()));
@@ -275,6 +291,37 @@ pub fn grow(bytes: &[u8], adds: &[Add]) -> Result<(Vec<u8>, Vec<Added>), String>
                     blk.put_u32(it + (idt.field(0).ok_or("id field")? - idt.pos), id);
                     set_offset(&mut blk, st, &sub, 0, it)?;
                 }
+                if kind == 10 {
+                    if let Some(d) = a.conds_from {
+                        let ds = ents.get(d).ok_or_else(|| format!("no entity {d}"))?;
+                        let dsub = ds.tables(0).iter().find_map(|c| (1..c.slot_count()).find_map(|s| c.table(s).map(|t| (s, t)))).filter(|x| x.0 == 10).map(|x| x.1);
+                        let dsub = dsub.ok_or("condition source has no spawn")?;
+                        let target = dsub.indirect(4).ok_or("condition source has no conditions")? + shift;
+                        if sub.field(4).is_none() {
+                            return Err("spawn without a condition list".into());
+                        }
+                        set_offset(&mut blk, st, &sub, 4, target)?;
+                    }
+                    if a.drop_path {
+                        let rec_ty = schema.field_type(&sub_ty, 3).ok_or("schema: spawn records")?;
+                        let rec_ty = rec_ty.trim_matches(|c| c == '[' || c == ']').to_string();
+                        let recs = sub.tables(3);
+                        blk.align(4);
+                        let vp = blk.reserve(4 + 4 * recs.len());
+                        blk.put_u32(vp, recs.len() as u32);
+                        set_offset(&mut blk, st, &sub, 3, vp)?;
+                        for (i, r) in recs.iter().enumerate() {
+                            let rt = copy_table(&mut blk, r, &rec_ty, &schema, shift)?;
+                            let at = vp + 4 + 4 * i;
+                            blk.put_u32(at, (rt - at) as u32);
+                            if r.field(2).is_some() {
+                                // the copied vtable precedes the table; clearing slot 2's entry makes the field absent
+                                let vpos = rt - blk.get_u32(rt) as usize;
+                                blk.put_u16(vpos + 4 + 2 * 2, 0);
+                            }
+                        }
+                    }
+                }
                 for (k2, f2, vals) in &a.set {
                     if *k2 != kind {
                         continue;
@@ -319,6 +366,70 @@ pub fn grow(bytes: &[u8], adds: &[Add]) -> Result<(Vec<u8>, Vec<Added>), String>
                 }
             }
             out_ids.push(Added { hash, node_id });
+            if !src.tables(0).iter().any(|c| c.table(10).is_some()) {
+            } else if let (Some(id), Some(src_id)) = (node_id, nodes.iter().find(|n| n.u32(2) == Some(src_hash)).and_then(|n| n.u32(1))) {
+                node_pairs.push((src_id, id));
+            }
+        }
+        // Event graph (root list 4): every item that names a source node gets a twin naming the copy, appended to the
+        // same event, so the copy is spawned, released and triggered with its source. Changed events are rebuilt in
+        // the block; the others keep pointing at the originals.
+        let events = root.tables(4);
+        let ev_ty = schema.field_type(root_ty, 4).unwrap_or("").trim_matches(|c| c == '[' || c == ']').to_string();
+        let item_ty = schema.field_type(&ev_ty, 1).unwrap_or("").trim_matches(|c| c == '[' || c == ']').to_string();
+        let mut plan: Vec<Vec<(usize, u32, u32)>> = vec![vec![]; events.len()];
+        for (k, e) in events.iter().enumerate() {
+            for (ii, it) in e.tables(1).iter().enumerate() {
+                let Some((kind, body)) = (1..it.slot_count()).find_map(|s| it.table(s).map(|t| (s, t))) else { continue };
+                let body_ty = schema.field_type(&item_ty, kind).unwrap_or("").to_string();
+                for &(src, new) in &node_pairs {
+                    let names = (0..body.slot_count())
+                        .any(|s| schema.field_type(&body_ty, s).is_some_and(|t| t == "uint") && body.u32(s) == Some(src));
+                    if names {
+                        plan[k].push((ii, src, new));
+                    }
+                }
+            }
+        }
+        let mut ev4 = None;
+        if plan.iter().any(|p| !p.is_empty()) {
+            blk.align(4);
+            let vp = blk.reserve(4 + 4 * events.len());
+            blk.put_u32(vp, events.len() as u32);
+            for (k, e) in events.iter().enumerate() {
+                let at = vp + 4 + 4 * k;
+                if plan[k].is_empty() {
+                    blk.put_u32(at, (e.pos + shift).wrapping_sub(at) as u32);
+                    continue;
+                }
+                let et = copy_table(&mut blk, e, &ev_ty, &schema, shift)?;
+                blk.put_u32(at, (et - at) as u32);
+                let items = e.tables(1);
+                blk.align(4);
+                let iv = blk.reserve(4 + 4 * (items.len() + plan[k].len()));
+                blk.put_u32(iv, (items.len() + plan[k].len()) as u32);
+                set_offset(&mut blk, et, e, 1, iv)?;
+                for (i, it) in items.iter().enumerate() {
+                    let at = iv + 4 + 4 * i;
+                    blk.put_u32(at, (it.pos + shift).wrapping_sub(at) as u32);
+                }
+                for (j, &(ii, src, new)) in plan[k].iter().enumerate() {
+                    let it = items[ii];
+                    let nt = copy_table(&mut blk, &it, &item_ty, &schema, shift)?;
+                    let at = iv + 4 + 4 * (items.len() + j);
+                    blk.put_u32(at, (nt - at) as u32);
+                    let (kind, body) = (1..it.slot_count()).find_map(|s| it.table(s).map(|t| (s, t))).ok_or("event item without body")?;
+                    let body_ty = schema.field_type(&item_ty, kind).ok_or("schema: event item")?.to_string();
+                    let bt = copy_table(&mut blk, &body, &body_ty, &schema, shift)?;
+                    set_offset(&mut blk, nt, &it, kind, bt)?;
+                    for s in 0..body.slot_count() {
+                        if schema.field_type(&body_ty, s).is_some_and(|t| t == "uint") && body.u32(s) == Some(src) {
+                            blk.put_u32(bt + (body.field(s).unwrap() - body.pos), new);
+                        }
+                    }
+                }
+            }
+            ev4 = Some(vp);
         }
         blk.align(16);
         if pass == 0 {
@@ -340,6 +451,7 @@ pub fn grow(bytes: &[u8], adds: &[Add]) -> Result<(Vec<u8>, Vec<Added>), String>
             let nv_ = match slot {
                 2 => (ev - f) as u32,
                 3 => (nv - f) as u32,
+                4 if ev4.is_some() => (ev4.unwrap() - f) as u32,
                 _ => v + size as u32,
             };
             out[f..f + 4].copy_from_slice(&nv_.to_le_bytes());
@@ -428,8 +540,22 @@ pub fn verify(orig: &[u8], grown: &[u8], adds: &[Add]) -> Result<String, String>
     let (ne, nn) = (ro.tables(2).len(), ro.tables(3).len());
     let mut a = String::new();
     let mut b = String::new();
-    canon(&schema, &ro, "LevelData", &[], &mut a)?;
-    canon(&schema, &rg, "LevelData", &[(2, ne), (3, nn)], &mut b)?;
+    canon(&schema, &ro, "LevelData", &[(4, 0)], &mut a)?;
+    canon(&schema, &rg, "LevelData", &[(2, ne), (3, nn), (4, 0)], &mut b)?;
+    // events: same count, and each keeps its original items first (copies may add twins after them)
+    let (eo, eg) = (ro.tables(4), rg.tables(4));
+    if eo.len() != eg.len() {
+        return Err("event count changed".into());
+    }
+    let ev_ty = schema.field_type("LevelData", 4).unwrap_or("").trim_matches(|c| c == '[' || c == ']').to_string();
+    for (k, (o, g)) in eo.iter().zip(&eg).enumerate() {
+        let (mut x, mut y) = (String::new(), String::new());
+        canon(&schema, o, &ev_ty, &[], &mut x)?;
+        canon(&schema, g, &ev_ty, &[(1, o.tables(1).len())], &mut y)?;
+        if x != y {
+            return Err(format!("event {k} changed"));
+        }
+    }
     if a != b {
         let i = a.bytes().zip(b.bytes()).position(|(x, y)| x != y).unwrap_or(0);
         return Err(format!("original content changed near char {i}: {:?} vs {:?}", &a[i.saturating_sub(40)..(i + 40).min(a.len())], &b[i.saturating_sub(40)..(i + 40).min(b.len())]));
