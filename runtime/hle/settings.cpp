@@ -137,7 +137,7 @@ const char* const kRetiredKeys[] = {
     "atmos_shafts", "atmos_fog", "atmos_exposure", "atmos_bloom", "atmos_clouds", "atmos_sky", "water_ssr", "water_caustics", "water_foam", "water_ocean",
     "gfx_bokeh_dof", "gfx_motion_blur", "look", "look_intensity", "gfx_hdr_expand",
     // switches that turn the game's own passes off, and tuning rows that only reached the photo-select screen
-    "gfx_pass_bloom", "gfx_pass_dof", "gfx_pass_grain", "gfx_pass_aberration", "ssao_quality", "gfx_ssao_samples", "gfx_ssao_hbao", "gfx_shadow_dist","gfx_lod_bias",
+    "gfx_pass_bloom", "gfx_pass_dof", "gfx_pass_grain", "gfx_pass_aberration", "ssao_quality", "gfx_ssao_samples", "gfx_ssao_hbao", "gfx_shadow_dist", "gfx_lod_bias",
     // view distance rows (photo scores not proven unchanged)
     "gfx_distant_scenery", "gfx_lod_dist", "gfx_lod_force0", "gfx_draw_dist", "gfx_full_rate_anim",
     // frame presentation experiments
