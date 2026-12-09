@@ -874,7 +874,7 @@ void build_pages() {
                              "Size of the moving shadow map. Higher gives crisper shadow edges and uses more video memory. Photo scores do not change."));
     p.items.push_back(choice("Shadow distance", "gfx_shadow_dist", S_CFG, "default",
                              {{"default", "1x (the game's own)"}, {"2", "2x"}, {"4", "4x"}},
-                             "How far the moving shadow reaches from the camera. 2x and 4x show shadows farther away, but edges close up get softer. Whether photo scores change has not been measured."));
+                             "How far the moving shadow reaches from the camera. 2x and 4x show shadows farther away, but edges close up get rougher (4x shows a stair-stepped edge on some shadows). Whether photo scores change has not been measured."));
     g.pages.push_back(p);
   }
   // Upscaling

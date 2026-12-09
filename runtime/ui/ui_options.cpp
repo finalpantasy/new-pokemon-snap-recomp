@@ -355,7 +355,7 @@ std::vector<Opt>& graphics_opts() {
        "Trees, rocks and ground shadows are baked into the course and do not change. Photo scores are the same at every size.", "default",
        {{"default", "1024 (the game's own)"}, {"2048", "2048"}, {"4096", "4096"}}, 0, 0, "", "SNAP_SHADOW_RES"},
       {"gfx_shadow_dist", "Shadow distance", kChoice, kLive,
-       "How far the moving shadow reaches from the camera. 2x and 4x show shadows farther away; the same shadow map then covers a larger area, so edges close up get softer. "
+       "How far the moving shadow reaches from the camera. 2x and 4x show shadows farther away; the same shadow map then covers a larger area, so edges close up get rougher. "
        "Trees, rocks and ground shadows are baked into the course and do not change. Whether photo scores change has not been measured.", "default",
        {{"default", "1x (the game's own)"}, {"2", "2x"}, {"4", "4x"}}, 0, 0, "", "SNAP_SHADOW_DISTANCE"},
       {"", "HDR", kSection, kLive, "", ""},
