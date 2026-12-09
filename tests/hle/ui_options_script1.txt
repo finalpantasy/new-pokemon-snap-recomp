@@ -1,5 +1,6 @@
 # Stage 1 of the option pages test (run_options_test.ps1): change options as the F1 menu controls do, check the apply-now / restart marks and the
 # "needs a restart" count, edit the mods list, then "Apply and restart". The relaunched game runs ui_options_script2.txt. Times: seconds after the first present.
+# Rewritten 2026-12-08 for the menu after the option audit (docs/option-audit.md): only rows that are still in the menus are set or checked.
 25 key F1 1
 27 expect_open 1
 27.5 expect_pending 0
@@ -8,6 +9,13 @@
 28.2 expect_when gfx_upscale_quality restart
 28.4 expect_when win_mode live
 28.5 expect_when audio_output restart
+28.6 expect_when gfx_profile restart
+28.61 expect_when gfx_look restart
+28.62 expect_when gfx_aa live
+28.63 expect_when gfx_sharpen live
+28.64 expect_when gfx_aniso live
+28.65 expect_when photo_export restart
+28.66 expect_when hd_photos restart
 # performance overlay (runtime/ui/ui_fps.cpp): default Off, live; F3 cycles Off -> FPS -> Detailed (F3 is not bound by default)
 28.51 expect_when fps_overlay live
 28.52 expect_opt fps_overlay default
@@ -18,47 +26,60 @@
 28.89 opt fps_overlay_corner bl
 28.9 expect_opt fps_overlay_corner bl
 29 tab Graphics
-29.1 expect_opt gfx_preset normal
-29.2 opt gfx_preset maximum
-29.3 expect_opt gfx_shadow_res 8192
-29.4 expect_opt gfx_ssao_samples 512
-29.45 expect_opt gfx_shadow_dist 8
-29.5 expect_opt gfx_preset maximum
-29.6 opt gfx_preset verylow
-29.7 expect_opt gfx_shadow_res 512
-29.75 expect_opt gfx_render_scale 0.50
-29.8 expect_opt gfx_aa none
-29.81 expect_opt gfx_sharpen 0.00
-29.85 expect_opt gfx_pass_bloom off
-29.86 expect_opt gfx_pass_dof off
-29.9 expect_opt gfx_preset verylow
-29.95 opt gfx_preset normal
-29.96 expect_opt gfx_shadow_res default
-29.965 expect_opt gfx_render_scale auto
-29.966 expect_opt gfx_shadow_dist default
-29.97 expect_opt gfx_preset normal
-29.975 opt gfx_pass_bloom off
-29.976 opt gfx_pass_dof off
-29.977 expect_opt gfx_pass_bloom off
-29.978 expect_opt gfx_pass_dof off
-29.979 expect_opt gfx_preset custom
-29.98 opt gfx_pass_bloom default
-29.981 opt gfx_pass_dof default
-29.982 expect_opt gfx_pass_bloom default
-# AA values shared with the native menu (docs/advanced-graphics-options.md chunk 0): picking the default look keeps the preset's
-# name, and the High rows set by hand (2x supersampling + SMAA) read as High
-29.983 opt gfx_aa default
-29.984 expect_opt gfx_preset normal
-29.985 opt gfx_aa ssaa2,smaa
-29.9851 opt gfx_sharpen 0.30
-29.9852 opt gfx_aniso 16
-29.9853 opt gfx_shadow_res 2048
-29.9854 opt ssao_quality high
-29.98542 expect_opt gfx_preset custom
-29.98545 opt gfx_shadow_dist 2
-29.9855 expect_opt gfx_preset high
-29.9856 opt gfx_preset normal
-29.9857 expect_opt gfx_aa default
+# a new profile starts as Enhanced (visual_defaults.h kDefaultEnhanced): its Look and row defaults
+29.1 expect_opt gfx_profile enhanced
+29.11 expect_opt gfx_look enhanced
+29.12 expect_opt gfx_aniso 16
+29.13 expect_opt gfx_sharpen 0.30
+29.14 expect_opt gfx_render_scale auto
+29.15 expect_opt gfx_aa default
+# Graphics preset row (runtime/hle/presets.h): worked out from the other rows, Custom after any single change, every preset set back to Enhanced at the end (not pending)
+29.2 opt gfx_profile max
+29.21 expect_opt gfx_look enhanced
+29.22 expect_opt gfx_aniso 16
+29.23 expect_opt gfx_profile max
+29.24 opt gfx_aniso 8
+29.25 expect_opt gfx_profile custom
+29.3 opt gfx_profile original
+29.31 expect_opt gfx_look original
+29.32 expect_opt gfx_aniso 0
+29.33 expect_opt gfx_sharpen 0.00
+29.34 expect_opt gfx_aa default
+29.35 expect_opt gfx_profile original
+29.4 opt gfx_profile balanced
+29.41 expect_opt gfx_look enhanced
+29.42 expect_opt gfx_aniso 8
+29.43 expect_opt gfx_profile balanced
+29.5 opt gfx_profile enhanced
+29.51 expect_opt gfx_look enhanced
+29.52 expect_opt gfx_aniso 16
+29.53 expect_opt gfx_sharpen 0.30
+29.54 expect_opt gfx_profile enhanced
+# the Look row sets the bundle and clears the rows' own keys; the preset follows it
+29.6 opt gfx_look original
+29.61 expect_opt gfx_aniso 0
+29.62 expect_opt gfx_profile original
+29.63 opt gfx_look enhanced
+29.64 expect_opt gfx_aniso 16
+29.65 expect_opt gfx_profile enhanced
+# AA values shared with the native menu (docs/advanced-graphics-options.md chunk 0): any single change shows Custom, the default shows the preset again
+29.7 opt gfx_aa smaa
+29.71 expect_opt gfx_aa smaa
+29.72 expect_opt gfx_profile custom
+29.73 opt gfx_aa none
+29.74 expect_opt gfx_aa none
+29.75 opt gfx_aa default
+29.76 expect_opt gfx_profile enhanced
+29.77 opt gfx_sharpen 0.60
+29.78 expect_opt gfx_sharpen 0.60
+29.79 expect_opt gfx_profile custom
+29.8 opt gfx_sharpen 0.30
+29.81 expect_opt gfx_profile enhanced
+29.82 opt gfx_render_scale 0.50
+29.83 expect_opt gfx_render_scale 0.50
+29.84 opt gfx_render_scale auto
+29.85 expect_opt gfx_render_scale auto
+29.86 expect_opt gfx_profile enhanced
 # HDR mode and peak (chunk 5): 3 modes, Auto peak = the key erased; set back, so not pending
 29.986 opt gfx_hdr scrgb
 29.9861 expect_opt gfx_hdr scrgb
@@ -67,97 +88,32 @@
 29.9864 expect_opt gfx_hdr_peak 1500
 29.9865 opt gfx_hdr_peak default
 29.9866 expect_opt gfx_hdr_peak default
-# Graphics preset row (runtime/hle/presets.h): worked out from the other rows, Custom after any single change, every preset set back to Enhanced at the end (not pending)
-29.98671 opt gfx_profile max
-29.98672 expect_opt gfx_lighting maximum
-29.98673 expect_opt fps_target 120
-29.986731 expect_opt atmos_fog 1
-29.986732 expect_opt water_foam 1
-29.986732 expect_opt water_foam 1
-29.986733 expect_opt gfx_bounce 1
-29.98674 expect_opt gfx_profile max
-29.98675 opt gfx_lighting enhanced
-29.98676 expect_opt gfx_profile custom
-29.98677 opt gfx_profile original
-29.98678 expect_opt gfx_look original
-29.98679 expect_opt gfx_lighting default
-29.9868 expect_opt gfx_profile original
-29.98681 opt gfx_profile balanced
-29.98682 expect_opt gfx_aniso 8
-29.98683 expect_opt gfx_profile balanced
-29.98684 opt gfx_profile enhanced
-29.98685 expect_opt gfx_look enhanced
-29.98686 expect_opt gfx_lighting default
-29.98687 expect_opt fps_target default
-29.986871 expect_opt atmos_fog default
-29.986872 expect_opt water_foam default
-29.986872 expect_opt water_foam default
-29.98688 expect_opt gfx_profile enhanced
-29.987 expect_when gfx_shadow_dist live
-29.9871 expect_when gfx_hdr_expand live
+29.9867 expect_pending 0
+# values that stay set for the restart (stage 2 checks them)
 30 opt gfx_render_scale 1.50
 30.2 opt gfx_aa smaa
 30.4 opt gfx_aniso 8
 30.6 opt gfx_sharpen 0.50
-30.8 opt gfx_ui_font 2
-30.9 opt gfx_full_rate_anim 1
-30.91 opt gfx_lod_dist 3
-30.92 opt gfx_lod_force0 1
-30.93 opt gfx_draw_dist 2.00
-31 opt look warm
-31.2 opt ssao_quality high
 31.4 opt frame_cap 60
 31.405 expect_when vsync live
 31.406 opt vsync adaptive
 31.407 expect_opt vsync adaptive
-31.408 expect_when contact_shadows live
-31.409 opt contact_shadows 1
-31.4095 expect_opt contact_shadows 1
-# Water effects: live (runtime/nvn/nvn_ssr.cpp snap_water_fx_set), stored as "1" or erased
-31.40951 expect_when water_ssr live
-31.40952 opt water_ssr 1
-31.40953 expect_opt water_ssr 1
-31.40954 expect_when water_caustics live
-31.40955 opt water_caustics 1
-31.40956 expect_opt water_caustics 1
-31.40957 expect_when water_foam live
-31.40958 opt water_foam 1
-31.40959 expect_opt water_foam 1
-31.409591 expect_when water_ocean live
-31.409592 opt water_ocean 1
-31.409593 expect_opt water_ocean 1
 # HUD scale: live (runtime/nvn/nvn_hud.cpp), stored as the percent; Skip course intro: restart row (host/mods/introskip.cpp)
 31.4096 expect_when hud_scale live
 31.4097 opt hud_scale 150
 31.4098 expect_opt hud_scale 150
 31.4099 expect_when skip_course_intro restart
-# new and widened rows and the Shiny Pokemon row (2026-11-14): four more pending restart rows
-31.41 opt gfx_shadow_dist 2
-31.42 opt gfx_hdr_expand 0.50
-31.43 opt gfx_lod_bias -1.5
-31.44 opt shiny 512
-# foliage / particle rows (2026-11-15, runtime/nvn/nvn_foliage.cpp): restart rows
-31.441 opt foliage_aa 1
-31.442 opt leaf_translucency 0.5
-31.443 opt soft_particles 1
-31.4432 opt specular_aa 1
-# lens effects (2026-11-15, runtime/nvn/nvn_lens_fx.cpp): restart rows
-31.444 opt gfx_bokeh_dof 1
-31.445 opt gfx_motion_blur 0.5
-# photo_export and gfx_sharpen defaults now come from runtime/hle/visual_defaults.h (Enhanced look: photo_export on, sharpen 0.30), so the test sets values that differ from them
+# photo_export and hd_photos defaults come from runtime/hle/visual_defaults.h (Enhanced look: both on), so the test sets values that differ from them
 31.6 opt photo_export 0
-31.7 opt neo_speed 2.00
-31.75 opt film 100
-31.76 opt skip_cutscenes 1
+31.65 opt hd_photos 0
 31.765 opt skip_course_intro 1
-31.78 opt gfx_pass_grain off
 31.8 opt audio_output speakers
 # Without a mods.json only the native-options pack starts enabled (ui_options.cpp mods list, as mods::load), so alpha and beta
 # start off: turning beta on and moving it first gives the same expected state as before (beta on and first, alpha off)
 32 mods toggle beta
 32.2 mods move beta -1
 32.4 expect_mods beta:1,alpha:0
-32.5 expect_opt gfx_preset custom
+32.5 expect_opt gfx_profile custom
 32.6 expect_pending rows
 33 expect_opt gfx_render_scale 1.50
 34 tab Graphics

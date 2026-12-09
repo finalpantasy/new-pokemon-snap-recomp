@@ -47,6 +47,12 @@ function Run-Stage($name, $script, $restartScript, $dump) {
   if ($m) { $cp = Get-Process -Id ([int]$m.Matches[0].Groups[1].Value) -ErrorAction SilentlyContinue; if ($cp) { taskkill /PID $cp.Id /T /F | Out-Null } }
   "=== stage $name (run $rid)" | Add-Content 'analysis\ui\options_test.log'
   Select-String -Path $stderr -Pattern 'ui-test|relaunched|host policy|aa: mode|gamemods: UI font|\[mods\] root|\[window\]|photoexport|audio: output' | ForEach-Object { $_.Line } | Add-Content 'analysis\ui\options_test.log'
+  # Stage A ends with "Apply and restart": the game exits into the relaunch before it prints its own SUMMARY, so count its PASS and FAIL lines here (2026-12-08).
+  $ul = @(Get-Content $stderr | Where-Object { $_ -match '^ui-test: .* (PASS|FAIL)$' })
+  if (-not (@(Get-Content $stderr | Where-Object { $_ -match '^ui-test: SUMMARY ' }).Count)) {
+    $nf = @($ul | Where-Object { $_ -match ' FAIL$' }).Count
+    "ui-test: SUMMARY $($ul.Count) checks, $nf failed (counted from the PASS/FAIL lines; the game restarts before its own summary)" | Add-Content 'analysis\ui\options_test.log'
+  }
 }
 try {
   $cfg = Join-Path $root 'build\testconfig_opts'
@@ -86,7 +92,7 @@ try {
   $nfail = @($ulines | Where-Object { $_ -match ' FAIL\b' -or $_ -match 'SUMMARY \d+ checks, [1-9]\d* failed' }).Count
   $nsum = @($ulines | Where-Object { $_ -match 'SUMMARY \d+ checks, 0 failed' }).Count
   if ($nfail -gt 0) { Write-Host "OPTIONS TEST FAILED: $nfail failing ui-test line(s) (see analysis\ui\options_test.log)"; $script:testExit = 1 }
-  elseif ($nsum -eq 0) { Write-Host 'OPTIONS TEST FAILED: no ui-test SUMMARY line (the game did not finish the scripted checks)'; $script:testExit = 1 }
+  elseif ($nsum -lt 2) { Write-Host 'OPTIONS TEST FAILED: fewer than two ui-test SUMMARY lines (a stage did not finish the scripted checks)'; $script:testExit = 1 }
   else { Write-Host "OPTIONS TEST PASSED ($nsum summary line(s), no failures)" }
 } finally { Release-Lock }
 if ($script:testExit) { exit $script:testExit }
