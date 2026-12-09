@@ -10,6 +10,9 @@ use crate::{hide, import, import_pack, navgen, terrain};
 use glam::Vec3;
 use std::path::Path;
 
+/// Backdrop objects this close to the new rail (ground-plane units) are hidden with the rest of the old course.
+const NEAR_BACKDROP: f32 = 40.0;
+
 /// Indexed vertices for a triangle soup (welded at 1 mm).
 fn weld(tris: &[[Vec3; 3]]) -> (Vec<Vec3>, Vec<[u32; 3]>) {
     let mut map: std::collections::HashMap<(i64, i64, i64), u32> = std::collections::HashMap::new();
@@ -187,10 +190,24 @@ impl EditorApp {
         std::fs::create_dir_all(&arch).map_err(|e| e.to_string())?;
         if p.replace_course {
             let mut done = std::collections::BTreeSet::new();
-            let (mut objects, mut files) = (0, 0);
+            let (mut objects, mut files, mut near_backdrop) = (0, 0, 0);
+            // backdrop objects stay, except those within NEAR_BACKDROP of the new rail: the old course stood between
+            // them and the ride, so up close they float over the new ground's edge (Blushing Beach: a tree canopy
+            // over the void at the ride's end, run 0-20261209_064141 frame 12)
+            let rail: Vec<glam::Vec2> = edit::rail_ref(c)
+                .map(|(l, pi)| c.levels[l].paths[pi].segments.iter().flatten().map(|q| glam::Vec2::new(q[0], q[2])).collect())
+                .unwrap_or_default();
+            let near_rail = |lo: Vec3, hi: Vec3| {
+                rail.iter().any(|p| {
+                    let d = glam::Vec2::new((lo.x - p.x).max(p.x - hi.x).max(0.0), (lo.z - p.y).max(p.y - hi.z).max(0.0));
+                    d.length() < NEAR_BACKDROP
+                })
+            };
+            let all = |_: Vec3, _: Vec3| true;
             for m in &c.models {
                 let n = &m.inst.name;
-                let skip = place::Site::kind_of_name(n) == place::SurfaceKind::Skip || n.starts_with("SM_USR") || p.keep.iter().any(|k| n.contains(k.as_str()));
+                let backdrop = n.to_ascii_lowercase().contains("backdrop");
+                let skip = (place::Site::kind_of_name(n) == place::SurfaceKind::Skip && !backdrop) ||n.starts_with("SM_USR") || p.keep.iter().any(|k| n.contains(k.as_str()));
                 let Some(src) = m.source.as_ref().filter(|_| !skip) else { continue };
                 let Some(dir) = src.parent() else { continue };
                 if !dir.to_string_lossy().replace('\\', "/").to_lowercase().ends_with(&c.archive.to_lowercase()) {
@@ -201,7 +218,11 @@ impl EditorApp {
                     if !done.insert(f.clone()) {
                         continue;
                     }
-                    if let Some((b, k)) = hide::collapse_mesh(&f, ground::inst_xf(&m.inst), &|_, _| true)? {
+                    let inside: hide::Inside = if backdrop { &near_rail } else { &all };
+                    if let Some((b, k)) = hide::collapse_mesh(&f, ground::inst_xf(&m.inst), inside)? {
+                        if backdrop {
+                            near_backdrop += k;
+                        }
                         let out = arch.join(f.file_name().ok_or("bad file name")?);
                         std::fs::write(&out, b).map_err(|e| format!("{}: {e}", out.display()))?;
                         files += 1;
@@ -209,7 +230,7 @@ impl EditorApp {
                     }
                 }
             }
-            rep.push(format!("course's own ground and scenery hidden: {objects} mesh objects in {files} files"));
+            rep.push(format!("course's own ground and scenery hidden: {objects} mesh objects in {files} files ({near_backdrop} of them backdrop within {NEAR_BACKDROP} units of the rail)"));
         }
 
         // 5. the new ground and props as models
