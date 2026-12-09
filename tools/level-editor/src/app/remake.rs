@@ -361,13 +361,15 @@ impl EditorApp {
                 let (closed, all) = if prop_tris.is_empty() { (0, nt.poly_count) } else { nt.close_under(&mut w, &remake::to_space(&prop_tris, inv), &keep) };
                 let area = nt.open_area(&w);
                 rep.push(format!(
-                    "navmesh {}: rebuilt from the new ground: {v}; {closed} of {all} polygons closed under props; open ground {area:.0} square units against {bare_area:.0} without the agent margin ({:+.1}%; radius {:.2}, {} in the margin); {} -> {} bytes",
+                    "navmesh {}: rebuilt from the new ground: {v}; {closed} of {all} polygons closed under props; open ground {area:.0} square units against {bare_area:.0} without the agent margin ({:+.1}%; radius {:.2}, {} in the margin); {} -> {} bytes ({} polygons and {} bytes without the margin)",
                     m.inst.name,
                     (area / bare_area.max(1e-3) - 1.0) * 100.0,
                     tp.walkable.1,
                     st.dropped_margin,
                     nb.len(),
-                    w.len()
+                    w.len(),
+                    bare.polys,
+                    bw.len()
                 ));
                 nb = w;
             } else if p.replace_course {
