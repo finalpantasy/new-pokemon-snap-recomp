@@ -65,6 +65,10 @@ struct Args {
     model_moves: Vec<(String, Vec3)>,
     /// --delete x,z[,radius]: delete the course's own scenery around (x, z) (default radius 3)
     deletes: Vec<(f32, f32, f32)>,
+    /// --click x,y: a left click in the headless shot (repeatable, in order)
+    clicks: Vec<(f32, f32)>,
+    /// --remake-file FILE: the project path in the Remake a course panel (for its Open and Save buttons)
+    remake_file: Option<String>,
     spawn_copies: Vec<(usize, usize, Vec3)>,
     /// (model name or L:I spawn, x, z)
     scatters: Vec<(String, f32, f32)>,
@@ -361,6 +365,8 @@ fn parse_args() -> Result<Args, String> {
         spawn_copies: vec![],
         model_moves: vec![],
         deletes: vec![],
+        clicks: vec![],
+        remake_file: None,
         scatters: vec![],
         brush: place::Brush::default(),
         tool: None,
@@ -460,6 +466,12 @@ fn parse_args() -> Result<Args, String> {
                 a.model_adds.push((n.to_string(), parse_vec3(d)?));
             }
             "--rail-view" => a.rail_view = Some(val()?.parse().map_err(|_| "--rail-view: number expected")?),
+            "--click" => {
+                let v = val()?;
+                let (x, y) = v.split_once(',').ok_or("--click x,y")?;
+                a.clicks.push((x.trim().parse().map_err(|_| "--click x,y")?, y.trim().parse().map_err(|_| "--click x,y")?));
+            }
+            "--remake-file" => a.remake_file = Some(val()?),
             "--delete" => {
                 let v = val()?;
                 let f: Vec<f32> = v.split(',').map(|x| x.trim().parse::<f32>()).collect::<Result<_, _>>().map_err(|_| "--delete x,z[,radius]")?;
@@ -1302,7 +1314,7 @@ fn main() {
             if let Some(out) = &args.shot {
                 // the course as built (rail laid, Pokémon placed) with the report in the Remake a course panel
                 ed.show_remake(file, &p, m.clone());
-                headless::shot(&mut ed, out, args.size.0, args.size.1, 4)?;
+                headless::shot(&mut ed, out, args.size.0, args.size.1, 4, &args.clicks)?;
             }
             Ok(format!("{m}\nbuilt in {secs:.1} s"))
         });
@@ -1539,6 +1551,9 @@ fn main() {
     if let Some(t) = args.tool {
         ed.tool = t;
     }
+    if let Some(f) = &args.remake_file {
+        ed.set_remake_path(f);
+    }
     for &(x, z, r) in &args.deletes {
         ed.delete_areas.push(hide::Corridor::circle(x, z, r));
         println!("deleting the course's own scenery within {r} of ({x}, {z}) at export");
@@ -1558,7 +1573,7 @@ fn main() {
     }
     if let Some(out) = &args.shot {
         ed.expand_all = true;
-        match headless::shot(&mut ed, out, args.size.0, args.size.1, 4) {
+        match headless::shot(&mut ed, out, args.size.0, args.size.1, 4, &args.clicks) {
             Ok(()) => println!("wrote {}", out.display()),
             Err(e) => {
                 eprintln!("{e}");

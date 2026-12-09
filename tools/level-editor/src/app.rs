@@ -1056,6 +1056,7 @@ impl EditorApp {
                 groups.push(format!("{n} {hid}"));
             }
         }
+        let mut navs: Vec<String> = vec![];
         // rocks in the ground collision: build on the pack's copy (the terrain export wrote it)
         for m in c.models.iter().filter(|m| ground::is_terrain_name(&m.inst.name)) {
             let Some(src) = &m.source else { continue };
@@ -1065,6 +1066,21 @@ impl EditorApp {
             let Ok(b) = std::fs::read(&path) else { continue };
             let (nb, k) = crate::hide::collapse_collision(&b, ground::inst_xf(&m.inst), &inside)?;
             if k > 0 {
+                // the navmesh: walkable again where a rock went (build on the pack's copy, as for the collision)
+                let nname = format!("{}.navmshb", m.inst.name);
+                let npacked = arch.join(&nname);
+                let npath = if npacked.exists() { npacked.clone() } else { src.parent().ok_or("model without folder")?.join(&nname) };
+                if let Ok(nav) = std::fs::read(&npath) {
+                    let inv = ground::inst_xf(&m.inst).inverse();
+                    let keep: Vec<Vec3> = c.levels.iter().flat_map(|l| &l.spawns).filter(|s| s.pos != [0.0; 3]).map(|s| inv.transform_point3(Vec3::from(s.pos))).collect();
+                    match crate::hide::renav_after_hide(&nav, &b, &nb, &keep) {
+                        Ok((w, r)) => {
+                            std::fs::write(&npacked, w).map_err(|e| format!("{}: {e}", npacked.display()))?;
+                            navs.push(format!("{}: {r}", m.inst.name));
+                        }
+                        Err(e) => navs.push(format!("{}: navmesh kept as it was ({e})", m.inst.name)),
+                    }
+                }
                 std::fs::write(&packed, nb).map_err(|e| format!("{}: {e}", packed.display()))?;
                 shapes += k;
             }
@@ -1074,9 +1090,10 @@ impl EditorApp {
             Err(e) => format!("Shadows of the hidden scenery stay: {e}."),
         };
         Ok(format!(
-            "Original scenery hidden ({} area(s)): {objects} objects in {files} mesh files ({}); {shapes} rock collision shapes removed. {shadows}",
+            "Original scenery hidden ({} area(s)): {objects} objects in {files} mesh files ({}); {shapes} rock collision shapes removed. {shadows}{}",
             cor.0.len(),
-            groups.join(", ")
+            groups.join(", "),
+            navs.iter().map(|n| format!("\nNavmesh {n}")).collect::<String>()
         ))
     }
 

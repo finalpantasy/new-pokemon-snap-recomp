@@ -6,7 +6,9 @@ use crate::render::COLOR_FORMAT;
 use egui_wgpu::wgpu;
 use std::path::Path;
 
-pub fn shot(app: &mut EditorApp, out: &Path, w: u32, h: u32, frames: usize) -> Result<(), String> {
+/// `clicks` are left clicks at window points, one every 4 frames after the first 2 (a header opens, a button fires), so a
+/// shot can show a panel after it was used.
+pub fn shot(app: &mut EditorApp, out: &Path, w: u32, h: u32, frames: usize, clicks: &[(f32, f32)]) -> Result<(), String> {
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
     let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
         power_preference: wgpu::PowerPreference::HighPerformance,
@@ -35,10 +37,24 @@ pub fn shot(app: &mut EditorApp, out: &Path, w: u32, h: u32, frames: usize) -> R
     let sd = egui_wgpu::ScreenDescriptor { size_in_pixels: [w, h], pixels_per_point: 1.0 };
 
     // A few frames so panels settle their sizes and scroll positions before the captured one.
-    for frame in 0..frames.max(2) {
+    for frame in 0..frames.max(2) + 4 * clicks.len() {
+        let mut events = vec![];
+        if frame >= 2 {
+            if let Some(&(x, y)) = clicks.get((frame - 2) / 4) {
+                let pos = egui::pos2(x, y);
+                let button = |pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+                match (frame - 2) % 4 {
+                    0 => events.push(egui::Event::PointerMoved(pos)),
+                    1 => events.push(button(true)),
+                    2 => events.push(button(false)),
+                    _ => {}
+                }
+            }
+        }
         let raw = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(w as f32, h as f32))),
             time: Some(frame as f64 / 30.0),
+            events,
             ..Default::default()
         };
         let out = ctx.run_ui(raw, |ui| {

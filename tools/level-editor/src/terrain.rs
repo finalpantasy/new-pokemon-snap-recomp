@@ -383,6 +383,17 @@ impl NavTile {
         b[self.polys_at + POLY * p + 31] >> 6 == 0
     }
 
+    /// Ground-plane area of the open ground polygons (flags not 0), in square units.
+    pub fn open_area(&self, b: &[u8]) -> f32 {
+        (0..self.poly_count)
+            .filter(|&p| self.is_ground_poly(b, p) && u16_at(b, self.polys_at + POLY * p + 28).unwrap_or(0) != 0)
+            .map(|p| {
+                let v: Vec<Vec3> = self.poly(b, p).0.iter().map(|&i| self.vert(b, i)).collect();
+                (0..v.len()).map(|i| v[i].x * v[(i + 1) % v.len()].z - v[(i + 1) % v.len()].x * v[i].z).sum::<f32>().abs() * 0.5
+            })
+            .sum()
+    }
+
     /// Adds `dy(point)` to every vertex height, then refits the vertical bounds of the polygons that moved.
     pub fn displace(&self, b: &mut [u8], dy: &dyn Fn(Vec3) -> f32) {
         let mut moved_v = vec![false; self.vert_count];
@@ -490,9 +501,18 @@ impl NavTile {
 
     /// Height of the detail surface at (x, z) closest to `near_y`, when the point is inside a polygon of this tile.
     pub fn height_at(&self, b: &[u8], x: f32, z: f32, near_y: f32) -> Option<f32> {
+        self.surface_at(b, x, z, near_y, false)
+    }
+
+    /// Like `height_at`, over the polygons a Pokémon may walk on only (flags not 0).
+    pub fn open_height_at(&self, b: &[u8], x: f32, z: f32, near_y: f32) -> Option<f32> {
+        self.surface_at(b, x, z, near_y, true)
+    }
+
+    fn surface_at(&self, b: &[u8], x: f32, z: f32, near_y: f32, open_only: bool) -> Option<f32> {
         let mut best: Option<f32> = None;
         for p in 0..self.poly_count {
-            if !self.is_ground_poly(b, p) {
+            if !self.is_ground_poly(b, p) || (open_only && u16_at(b, self.polys_at + POLY * p + 28).unwrap_or(0) == 0) {
                 continue;
             }
             let (vs, db, _) = self.poly(b, p);
@@ -526,6 +546,12 @@ impl NavTile {
     /// A polygon with a point of `keep` on it (a spawn point) stays open, so no Pokémon starts on a closed polygon.
     /// Returns the polygons closed now and the ground polygons in all.
     pub fn close_under(&self, b: &mut [u8], tris: &[[Vec3; 3]], keep: &[Vec3]) -> (usize, usize) {
+        self.close_under_if(b, tris, keep, &|_: &[Vec3]| true)
+    }
+
+    /// `close_under` for the polygons `may_close` accepts (by their vertices), e.g. only ground-level ones, so a walkable
+    /// rock top above the ground stays open.
+    pub fn close_under_if(&self, b: &mut [u8], tris: &[[Vec3; 3]], keep: &[Vec3], may_close: &dyn Fn(&[Vec3]) -> bool) -> (usize, usize) {
         let reach = self.walkable.0.max(1.0);
         // obstacle triangles: low point near the surface under them
         let low: Vec<&[Vec3; 3]> = tris
@@ -551,7 +577,7 @@ impl NavTile {
             let poly: Vec<(f32, f32)> = pv.iter().map(|v| (v.x, v.z)).collect();
             let (ylo, yhi) = pv.iter().fold((f32::MAX, f32::MIN), |(l, h), v| (l.min(v.y), h.max(v.y)));
             let kept = keep.iter().any(|k| k.y > ylo - 3.0 && k.y < yhi + 3.0 && xz_overlap(&poly, &[(k.x - 0.05, k.z - 0.05), (k.x + 0.05, k.z - 0.05), (k.x, k.z + 0.05)]));
-            if !kept && low.iter().any(|t| xz_overlap(&poly, &t.map(|v| (v.x, v.z)))) {
+            if !kept && may_close(&pv) && low.iter().any(|t| xz_overlap(&poly, &t.map(|v| (v.x, v.z)))) {
                 b[at + 28] = 0;
                 b[at + 29] = 0;
                 closed += 1;

@@ -132,6 +132,75 @@ impl Corridor {
     }
 }
 
+/// The ground navmesh after rock shapes were collapsed in its collision (`old_col` -> `new_col`, model space). The
+/// course's own tile has no polygons where a rock stood, so a deleted rock would leave a hole Pokémon walk around. The
+/// tile is rebuilt from the new collision (ground pieces and the rocks still there; steep rock sides drop out, so walkable
+/// rock tops stay), then the ground-level polygons under every remaining rock are switched off again (`close_under_if`;
+/// spawn points in `keep` stay open). Returns the new navmesh bytes and a report naming, for each deleted rock, whether
+/// open ground lies under its center (within a unit of its base) before and after.
+pub fn renav_after_hide(nav: &[u8], old_col: &[u8], new_col: &[u8], keep: &[Vec3]) -> Result<(Vec<u8>, String), String> {
+    use crate::{navgen, terrain};
+    let old = parse_collision(old_col)?;
+    let new = parse_collision(new_col)?;
+    let solid = |s: &terrain::Shape| s.verts.len() >= 3 && s.verts.iter().any(|v| v.distance(s.verts[0]) > 1e-4);
+    let world = |s: &terrain::Shape| -> Vec<[Vec3; 3]> {
+        let xf = s.xf();
+        s.tris.iter().filter_map(|t| {
+            let p = t.map(|i| s.verts.get(i as usize).map(|v| xf.transform_point3(*v)));
+            Some([p[0]?, p[1]?, p[2]?])
+        }).collect()
+    };
+    let ground: Vec<[Vec3; 3]> = new.iter().filter(|s| s.identity()).flat_map(|s| world(s)).collect();
+    let rocks: Vec<[Vec3; 3]> = new.iter().filter(|s| !s.identity() && solid(s)).flat_map(|s| world(s)).collect();
+    // the rocks removed now: solid before, collapsed after; their centers and lowest points in model space
+    let gone: Vec<(Vec3, f32)> = old
+        .iter()
+        .zip(&new)
+        .filter(|(a, b)| !a.identity() && solid(a) && !solid(b))
+        .map(|(a, _)| {
+            let w = world(a);
+            let n = (w.len() * 3).max(1) as f32;
+            (w.iter().flatten().fold(Vec3::ZERO, |s, v| s + *v) / n, w.iter().flatten().map(|v| v.y).fold(f32::MAX, f32::min))
+        })
+        .collect();
+    let tile = navgen::tile_of(nav)?;
+    let tp = navgen::TileParams::from_tile(nav, &tile);
+    let heights = crate::remake::Heights::new(ground.clone());
+    let all_tris: Vec<[Vec3; 3]> = ground.iter().chain(&rocks).copied().collect();
+    let t = navgen::build_tile(&all_tris, &tp)?;
+    let mut w = navgen::rewrap(nav, &t)?;
+    let nt = navgen::tile_of(&w)?;
+    // a polygon at ground level (its lowest corner within a unit of the ground under its middle) may close; rock tops stay
+    let at_ground = |pv: &[Vec3]| {
+        let n = pv.len().max(1) as f32;
+        let m = pv.iter().fold(Vec3::ZERO, |s, v| s + *v) / n;
+        let lo = pv.iter().map(|v| v.y).fold(f32::MAX, f32::min);
+        heights.at(m.x, m.z).is_none_or(|g| lo < g + tp.y_offset + 1.0)
+    };
+    let (closed, all) = nt.close_under_if(&mut w, &rocks, keep, &at_ground);
+    let v = navgen::validate(&w, &nt, tp.winding)?;
+    let rows: Vec<String> = gone
+        .iter()
+        .map(|&(c, base)| {
+            // the ground under the rock's middle (the rock may stand on a ledge above it)
+            let g = heights.at(c.x, c.z).unwrap_or(base);
+            let spot = |y: Option<f32>| y.filter(|y| (y - g - tp.y_offset).abs() < 1.0).map_or("no open ground".to_string(), |y| format!("open ground at y {y:.2}"));
+            format!("rock at ({:.1}, {:.1}) over ground y {g:.2}: before {}, after {}", c.x, c.z, spot(tile.open_height_at(nav, c.x, c.z, g)), spot(nt.open_height_at(&w, c.x, c.z, g)))
+        })
+        .collect();
+    let kept = new.iter().filter(|s| !s.identity() && solid(s)).count();
+    Ok((
+        w.clone(),
+        format!(
+            "navmesh rebuilt: {} -> {v}; {closed} of {all} polygons closed under the {kept} rock shapes kept; open ground {:.0} -> {:.0} square units; {}",
+            tile.poly_count,
+            tile.open_area(nav),
+            nt.open_area(&w),
+            rows.join("; ")
+        ),
+    ))
+}
+
 /// Several areas hidden together (a random course's corridor plus any deleted spots).
 #[derive(Clone, Debug, Default)]
 pub struct Areas(pub Vec<Corridor>);

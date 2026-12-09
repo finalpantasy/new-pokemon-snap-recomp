@@ -122,16 +122,21 @@ impl EditorApp {
             }
         }
         let lifts: Vec<f32> = todo.iter().map(|t| self.src_height(t.0).min(12.0)).collect();
-        let mut sunk = 0;
+        let (mut sunk, mut world_props) = (0, 0);
         if p.replace_course {
             let c = self.loaded.as_ref().unwrap();
             let mut moved_routes = std::collections::BTreeSet::new();
             let mut w: edit::Writes = vec![];
             for (li, l) in c.levels.iter().enumerate() {
                 for (si, sp) in l.spawns.iter().enumerate() {
-                    if sp.alive_off.is_some() || sp.pos == [0.0; 3] {
+                    // added copies stay. Spawns at the origin with no route are course props authored in world space (the
+                    // course's own CH_<course>_* characters: Bidoof dams and nests, branches, flowers); their stored position is
+                    // the origin, so they sink like the rest (skipping them left a dam on the remade path).
+                    // Backdrop characters (CH_000_Background_*) stay, like the sky and backdrop meshes.
+                    if sp.alive_off.is_some() || sp.label.contains("Background") {
                         continue;
                     }
+                    let at_origin = sp.pos == [0.0; 3] && !sp.pos_from_path;
                     let routed = sp.pos_from_path || sp.pos_off.is_none();
                     if routed && !sp.path_idx.is_some_and(|pi| moved_routes.insert((li, pi))) {
                         continue;
@@ -139,11 +144,12 @@ impl EditorApp {
                     if let Ok(mw) = edit::move_by(c, Sel::Spawn(li, si), Vec3::new(0.0, -100.0, 0.0)) {
                         w.extend(mw);
                         sunk += 1;
+                        world_props += at_origin as usize;
                     }
                 }
             }
             self.apply(label.clone(), key, Ok(w));
-            rep.push(format!("course's own Pokémon and props: {sunk} moved 100 units under the ground"));
+            rep.push(format!("course's own Pokémon and props: {sunk} moved 100 units under the ground ({world_props} of them props placed at the origin)"));
         }
         let mut placed = vec![];
         for ((src, species, at, yaw, on_ground), lift) in todo.into_iter().zip(lifts) {
@@ -334,6 +340,24 @@ mod tests {
         assert_eq!(v.len(), 4);
         assert_eq!(t.len(), 2);
     }
+
+    #[test]
+    fn delete_spots_survive_a_project_save_and_open() {
+        // the panel's spots -> project file (as Save writes it) -> a fresh editor (as Open reads it)
+        let mut ed = crate::app::EditorApp::new(Err("no data".into()));
+        ed.set_delete_list(&[[27.0, 15.0, 10.0], [-3.5, 8.25, 2.0]]);
+        let dir = std::env::temp_dir().join(format!("le_delete_rt_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("project.json");
+        let p = crate::remake::Project { delete: ed.delete_list(), ..Default::default() };
+        p.save(&f).unwrap();
+        let back = crate::remake::Project::load(&f).unwrap();
+        let mut ed2 = crate::app::EditorApp::new(Err("no data".into()));
+        ed2.set_delete_list(&back.delete);
+        assert_eq!(ed2.delete_list(), vec![[27.0, 15.0, 10.0], [-3.5, 8.25, 2.0]]);
+        assert!(ed2.delete_areas[0].holds(glam::Vec3::new(25.0, 0.0, 13.0), glam::Vec3::new(29.0, 9.0, 17.0)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
 
 /// The "Remake a course" panel and the Draw rail tool's state.
@@ -358,6 +382,16 @@ impl Default for RemakeForm {
 
 impl EditorApp {
     /// Shows a finished build in the Remake a course panel (used by `--project ... --shot`).
+    /// The Delete original scenery spots as a project's `delete` list ([x, z, radius]).
+    pub fn delete_list(&self) -> Vec<[f32; 3]> {
+        self.delete_areas.iter().map(|a| [a.rail[0].x, a.rail[0].y, a.width]).collect()
+    }
+    pub fn set_delete_list(&mut self, d: &[[f32; 3]]) {
+        self.delete_areas = d.iter().map(|d| hide::Corridor::circle(d[0], d[1], d[2])).collect();
+    }
+    pub fn set_remake_path(&mut self, path: &str) {
+        self.remake.path = path.to_string();
+    }
     pub fn show_remake(&mut self, path: &Path, p: &Project, report: String) {
         self.remake.path = path.display().to_string();
         self.remake.project = p.clone();
@@ -447,19 +481,22 @@ impl EditorApp {
                     match Project::load(Path::new(self.remake.path.trim())) {
                         Ok(p) => {
                             self.remake.drawn = p.rail.points.clone();
-                            self.status = format!("Project opened: {} leg {}, pack {}, {} drawn rail point(s)", p.course, p.leg, p.pack, p.rail.points.len());
+                            self.set_delete_list(&p.delete);
+                            self.status = format!("Project opened: {} leg {}, pack {}, {} drawn rail point(s), {} delete spot(s)", p.course, p.leg, p.pack, p.rail.points.len(), p.delete.len());
                             self.remake.project = p;
                         }
                         Err(e) => self.status = e,
                     }
                 }
-                if ui.add_enabled(has_path, egui::Button::new("Save")).on_hover_text("Writes the project, with the rail drawn by the Draw rail tool").clicked() {
+                if ui.add_enabled(has_path, egui::Button::new("Save")).on_hover_text("Writes the project, with the rail drawn by the Draw rail tool and the Delete original scenery spots").clicked() {
                     let path = PathBuf::from(self.remake.path.trim());
+                    let dl = self.delete_list();
                     let p = &mut self.remake.project;
                     if let Some(d) = path.parent() {
                         p.dir = d.to_path_buf();
                     }
                     p.rail.points = self.remake.drawn.clone();
+                    p.delete = dl;
                     if let Some(c) = &self.loaded {
                         p.course = c.course.clone();
                         p.leg = c.variant;
@@ -492,6 +529,7 @@ impl EditorApp {
             {
                 let mut proj = self.remake.project.clone();
                 proj.rail.points = self.remake.drawn.clone();
+                proj.delete = self.delete_list();
                 let root = PathBuf::from(self.export_dir.trim());
                 match self.build_remake(&proj, &root) {
                     Ok(r) => {
