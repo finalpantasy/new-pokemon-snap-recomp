@@ -2812,6 +2812,17 @@ static void test_padfx() {
   CHECK(!std::getenv("SNAP_SHADOW_DISTANCE") || !*std::getenv("SNAP_SHADOW_DISTANCE"));
   settings::forget_exported_env();
   _putenv_s("SNAP_SHADOW_DISTANCE", "");
+  // Lighting is back too (2026-12-09): not retired, exported to SNAP_LIGHTING, "default" (Original) leaves it unset; gfx_bounce stays retired
+  _putenv_s("SNAP_LIGHTING", "");
+  CHECK(!settings::is_retired("gfx_lighting") && settings::is_retired("gfx_bounce"));
+  settings::set("gfx_lighting", "enhanced");
+  CHECK(settings::get("gfx_lighting") == "enhanced" && std::getenv("SNAP_LIGHTING") && std::string(std::getenv("SNAP_LIGHTING")) == "enhanced");
+  settings::forget_exported_env();
+  settings::set("gfx_lighting", "default");
+  settings::apply(true);
+  CHECK(!std::getenv("SNAP_LIGHTING") || !*std::getenv("SNAP_LIGHTING"));
+  settings::forget_exported_env();
+  _putenv_s("SNAP_LIGHTING", "");
   _putenv_s("SNAP_ANISO", "");
   // Look (owner 2026-11-15, kept as the default in the option audit 2026-12-08): an existing profile with no saved Look gets the Enhanced column for every key it never saved, keeps the keys it did save,
   // a saved gfx_look=original follows the Original column, and SNAP_VISUALS set by hand wins over both

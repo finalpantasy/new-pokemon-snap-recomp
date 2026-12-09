@@ -358,6 +358,11 @@ std::vector<Opt>& graphics_opts() {
        "How far the moving shadow reaches from the camera. 2x and 4x show shadows farther away; the same shadow map then covers a larger area, so edges close up get rougher. "
        "Trees, rocks and ground shadows are baked into the course and do not change. Whether photo scores change has not been measured.", "default",
        {{"default", "1x (the game's own)"}, {"2", "2x"}, {"4", "4x"}}, 0, 0, "", "SNAP_SHADOW_DISTANCE"},
+      {"gfx_lighting", "Lighting", kChoice, kLive,
+       "Original is the game's own lighting. Enhanced adds soft contact-hardening shadows, ambient occlusion (a gentle darkening in crevices and where plants and Pokemon meet the ground), "
+       "a shadow map sized to the render resolution and 2x shadow distance. It costs about 1 to 2.5 ms of graphics-card time per frame at 4K. "
+       "The occlusion is not drawn on the photo-select screens that score your photos, but the shadow changes are, so shadow pixels in a photo differ. Whether photo scores change has not been measured.", "default",
+       {{"default", "Original"}, {"enhanced", "Enhanced"}}, 0, 0, "", "SNAP_LIGHTING"},
       {"", "HDR", kSection, kLive, "", ""},
       // HDR mode (2026-11-14): was an on/off toggle that stored 1, which nvn_hdr.cpp reads as hdr10, so old saves keep working
       {"gfx_hdr", "HDR output", kChoice, kLive,

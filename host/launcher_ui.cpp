@@ -875,6 +875,9 @@ void build_pages() {
     p.items.push_back(choice("Shadow distance", "gfx_shadow_dist", S_CFG, "default",
                              {{"default", "1x (the game's own)"}, {"2", "2x"}, {"4", "4x"}},
                              "How far the moving shadow reaches from the camera. 2x and 4x show shadows farther away, but edges close up get rougher (4x shows a stair-stepped edge on some shadows). Whether photo scores change has not been measured."));
+    p.items.push_back(choice("Lighting", "gfx_lighting", S_CFG, "default",
+                             {{"default", "Original"}, {"enhanced", "Enhanced"}},
+                             "Original is the game's own lighting. Enhanced adds soft contact-hardening shadows, gentle occlusion shading where plants and Pokemon meet the ground, a sharper shadow map and 2x shadow distance. Costs about 1 to 2.5 ms of graphics-card time per frame at 4K. Photo-select frames get the shadow changes but not the darkening; whether photo scores change has not been measured."));
     g.pages.push_back(p);
   }
   // Upscaling

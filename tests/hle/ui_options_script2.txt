@@ -6,6 +6,7 @@
 20.3 expect_opt gfx_sharpen 0.50
 20.35 expect_opt gfx_shadow_res 4096
 20.36 expect_opt gfx_shadow_dist 4
+20.37 expect_opt gfx_lighting enhanced
 20.4 expect_opt gfx_profile custom
 20.5 expect_opt gfx_look enhanced
 20.7 expect_opt photo_export 0
@@ -23,6 +24,7 @@
 21.3 expect_env SNAP_SHARPEN 0.50
 21.35 expect_env SNAP_SHADOW_RES 4096
 21.36 expect_env SNAP_SHADOW_DISTANCE 4
+21.37 expect_env SNAP_LIGHTING enhanced
 21.4925 expect_env SNAP_HUD_SCALE 150
 21.492 expect_env SNAP_SKIP_INTRO 1
 21.7 expect_env SNAP_PHOTO_EXPORT 0
@@ -32,8 +34,7 @@
 21.817 expect_env SNAP_FPS_OVERLAY_CORNER bl
 21.84 expect_env SNAP_HDR_PEAK -
 21.85 expect_env SNAP_VSYNC adaptive
-# retired rows stay out of the game: their env vars are not set by the saved settings (shadow resolution and shadow distance are back, checked above)
-21.92 expect_env SNAP_LIGHTING -
+# retired rows stay out of the game: their env vars are not set by the saved settings (shadow resolution, shadow distance and lighting are back, checked above)
 22 expect_mods beta:1,alpha:0
 24 key F1 1
 26 expect_open 1

@@ -50,7 +50,8 @@ Default is the value a new install runs. Surfaces: L = launcher, F1 = F1 menu, N
 | Zoom bokeh / Motion blur | `gfx_bokeh_dof`, `gfx_motion_blur` | off | REMOVE | Host lens effects. | `docs/lens-effects.md` | no |
 | Light shafts, Height fog, Auto exposure, Soft glow, Cloud shadows, Sky gradient | `atmos_*` | off | REMOVE | Host atmosphere effects; change the game's look. | `docs/atmosphere.md` | no |
 | Water reflections, caustics, foam, ocean waves | `water_*` | off | REMOVE | Host water effects. | `docs/water-effects.md` | no |
-| Lighting preset / Bounce light | `gfx_lighting`, `gfx_bounce` | Original / off | REMOVE | Host relighting. | `docs/lighting-enhanced.md` | no |
+| Lighting | `gfx_lighting` | Original | KEEP | Back with Original and Enhanced (Maximum dropped: no visible gain over Enhanced, rides not run). 7 frozen 4K captures on Florio and Blushing Beach, day and night, read by eye: no halo, dark band, acne, banding or missing area; AO etc. 0.85 to 2.4 ms per frame at 4K; second Enhanced frame differs 0.0 to 0.6%; 4 of 4 Enhanced rides reach the end of route. Photo-select frames skip the occlusion but get the shadow changes; scores not measured. Not in any preset. | `docs/lighting-enhanced.md` "The Lighting row is back" | no |
+| Bounce light | `gfx_bounce` | off | REMOVE | Host relighting; stays retired. | `docs/lighting-enhanced.md` | no |
 | Ray traced reflections / bounce light / quality | `rt_reflect`, `rt_gi`, `rt_gi_rays` | off | REMOVE | Experimental section; plan items marked unverified. | `docs/lighting-rt-plan.md` | no |
 
 ### Output and frame rate

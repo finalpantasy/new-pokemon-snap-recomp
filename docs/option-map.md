@@ -13,6 +13,7 @@ Every player option and where it lives: the launcher page, the F1 menu tab and s
 | Anisotropic filtering | `gfx_aniso` | Detail | Graphics / Textures | Output | `--set gfx_aniso` | live |
 | Shadow resolution | `gfx_shadow_res` | Detail | Graphics / Shadows | - | `--set gfx_shadow_res` | live |
 | Shadow distance | `gfx_shadow_dist` | Detail | Graphics / Shadows | - | `--set gfx_shadow_dist` | live |
+| Lighting | `gfx_lighting` | Detail | Graphics / Shadows | - | `--set gfx_lighting` | live |
 | HDR output | `gfx_hdr` | Upscaling | Graphics / HDR | Output | `--set gfx_hdr` | live |
 | HDR peak brightness | `gfx_hdr_peak` | - | Graphics / HDR | Output | `--set gfx_hdr_peak` | live |
 | HDR paper white | `gfx_hdr_paper` | - | Graphics / HDR | Output | `--set gfx_hdr_paper` | live |

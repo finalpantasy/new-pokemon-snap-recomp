@@ -133,7 +133,7 @@ void write_file() {
 // so the game runs as shipped; --set cannot bring one back either. The env var behind each one still works for development (SNAP_ATMOS_FOG=1 and so on).
 const char* const kRetiredKeys[] = {
     // effects added on top of the original picture
-    "contact_shadows", "foliage_aa", "leaf_translucency", "soft_particles", "specular_aa", "gfx_pom", "gfx_lighting", "gfx_bounce", "rt_reflect", "rt_gi", "rt_gi_rays",
+    "contact_shadows", "foliage_aa", "leaf_translucency", "soft_particles", "specular_aa", "gfx_pom", "gfx_bounce", "rt_reflect", "rt_gi", "rt_gi_rays",
     "atmos_shafts", "atmos_fog", "atmos_exposure", "atmos_bloom", "atmos_clouds", "atmos_sky", "water_ssr", "water_caustics", "water_foam", "water_ocean",
     "gfx_bokeh_dof", "gfx_motion_blur", "look", "look_intensity", "gfx_hdr_expand",
     // switches that turn the game's own passes off, and tuning rows that only reached the photo-select screen
