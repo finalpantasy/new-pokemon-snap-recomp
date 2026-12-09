@@ -343,8 +343,8 @@ impl EditorApp {
                     self.geo_dirty = true;
                     rep.extend(r?);
                     rep.push(format!(
-                        "sea fill: {} cells of {:.1} units around the new ground had neither water nor new ground ({} cells water, {} new ground; {:.0}..{:.0} x {:.0}..{:.0}); filled with {} triangles of {} ({}) at height {:.2}",
-                        f.gap_cells, f.cell, f.water_cells, f.ground_cells, f.lo.x, f.hi.x, f.lo.y, f.hi.y, f.tris.len(), big.material, tname, f.level
+                        "sea fill: {} cells of {:.1} units around the new ground had neither water nor new ground ({} cells water, {} new ground; {:.0}..{:.0} x {:.0}..{:.0}); filled with {} triangles of {} ({}) at height {:.2}; {} shore cells cut to the new ground's outline ({} under it), {} new-ground triangles lie below the sea's height and stay dry",
+                        f.gap_cells, f.cell, f.water_cells, f.ground_cells, f.lo.x, f.hi.x, f.lo.y, f.hi.y, f.tris.len(), big.material, tname, f.level, f.shore_cells, seafill::OVERLAP, f.wet_ground
                     ));
                 }
                 Some(f) => rep.push(format!("sea fill: none needed (the kept sea meets the new ground all round; {} water cells of {:.1} units)", f.water_cells, f.cell)),
