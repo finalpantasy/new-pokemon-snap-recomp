@@ -1,0 +1,25 @@
+# fixture: unlock_all_claimed
+# Shadow-resolution test route (docs/hd-shadows.md): the ride of core_volcano_0.txt driven by game state (host\README.md 'Waiting on game state'), ending when photo select opens.
+# Path on the Lental Map: [Right Right Right Right Right Up Up Left Left Left], entry Down presses: 0. Run with SNAP_NEO_SPEED=3 (rides take about a third of the time).
+wait ui=title timeout=240
+repeat @f60 @f30000 40 4 A
+wait ui=map_select:StageSelect timeout=300
+@f90 6 Right
+@f270 6 Right
+@f450 6 Right
+@f630 6 Right
+@f810 6 Right
+@f990 6 Up
+@f1170 6 Up
+@f1350 6 Left
+@f1530 6 Left
+@f1710 6 Left
+@f1890 6 A
+wait ui=map_select:CourseSelect timeout=60
+@f180 6 A
+wait ride timeout=300
+repeat @f0 @f60000 24 4 A
+repeat @f0 @f60000 400 60 rx=0.25
+repeat @f200 @f60000 400 60 rx=-0.25
+wait ui=photo_submit:FolderSelect timeout=400
+end @f60

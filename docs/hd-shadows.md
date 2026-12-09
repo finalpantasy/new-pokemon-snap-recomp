@@ -198,3 +198,70 @@ LC_005_2_B 0.838, below Florio Day leg 1 (0.841): their maps that miss the 0.85 
 
 Output only goes under the player's local data folder (`%APPDATA%\SnapRecomp\mods\hd-shadows` and `hd-shadows-rebaked`, only one of them on at a time; a work folder
 for progress); none of it is committed.
+
+## Shadow resolution row (1024 / 2048 / 4096), tested on every course (2026-12-09)
+
+The Graphics row "Shadow resolution" (`gfx_shadow_res`, env `SNAP_SHADOW_RES`) sets the size of the game's 1024x1024 moving-shadow map (the `rp 1024x1024 c0 f0 z` pass).
+1024 is the game's own and the default; 2048 and 4096 are the two choices above it (512 and 8192 are not offered). It is not part of any preset.
+Test tool: `scripts/shadowcmp` (Rust, reads PNGs only); routes: `host/routes/sr_core_*.txt` (full ride, state-driven, `unlock_all_claimed` fixture) and `sr_ab_core_*.txt` (for `host\ab_capture.ps1`).
+
+How it was measured, per course:
+
+1. **Full ride at each size**, game state driven to the end of the course (`sr_core_<course>`, 640x360 hidden muted, frame cap 60, `SNAP_NEO_SPEED=3`; the brief said 30, but 30 made the routes miss their 590 s limit).
+   Pass: exit 0, `end of route reached`, and the same ordered list of UI transitions (hash below). 45 of 45 runs finished.
+2. **Frozen-frame compare at two moments of the ride** with `host\ab_capture.ps1 -Effect opts -Values 'gfx_shadow_res=-|gfx_shadow_res=2048|gfx_shadow_res=4096'` (the first value repeated as a control): game time is frozen, the row is switched live and the same frame is dumped at 1920x1080.
+   FREEZE CHECK passed in all 30 captures. `shadowcmp diff` leaves out pixels that animate (first against the control) and the teal scan ring; it reports the share of pixels that changed by more than 24/255 ("changed>24"), the most-changed window and the share of near-black pixels, which I also looked at as images (the zoomed difference sheet) for the largest cases.
+3. **Cost**: GPU ms of the shadow pass per frame at each size, from the same captures (mean of the two moments; one game at a time, frame cap 60).
+
+Run-to-run image pairing is not used: rides are driven by game time and the taps by present count, so the same present of two runs is a different moment.
+
+| Course | 1024 / 2048 / 4096 end state | Defect seen | Shadow pass GPU ms/frame (1024 / 2048 / 4096) | Pixels changed >24/255, 4096 vs 1024 (max of 2 moments) |
+|---|---|---|---|---|
+| Florio Day A | same, same, same | none | 0.020 / 0.022 / 0.025 | 0.012% |
+| Florio Day B | same | none | 0.025 / 0.035 / 0.058 | 0.001% |
+| Florio Day C | same | none | 0.015 / 0.017 / 0.018 | 0.000% |
+| Badlands | same | none | 0.027 / 0.032 / 0.056 | 0.045% |
+| Beach | same | none | 0.020 / 0.026 / 0.041 | 0.089% |
+| Cave | same | none | 0.036 / 0.052 / 0.087 | 0.000% (no moving shadow in view) |
+| Jungle | same | none | 0.023 / 0.026 / 0.035 | 0.000% |
+| Reef | same | none | 0.010 / 0.012 / 0.014 | 0.000% |
+| River | same | none | 0.019 / 0.019 / 0.026 | 0.000% |
+| Ruins | same | none | 0.029 / 0.032 / 0.049 | 0.103% (the scan ring, not a shadow) |
+| Sands | same | none | 0.022 / 0.037 / 0.070 | 0.116% (mostly the scan ring) |
+| Seafloor | same | none | 0.022 / 0.027 / 0.033 | 0.031% |
+| Snow | same | none | 0.034 / 0.051 / 0.097 | 0.000% |
+| SSP | same | none | 0.031 / 0.029 / 0.043 | 0.004% |
+| Volcano | same | none | 0.028 / 0.041 / 0.075 | 0.186% (a soft shadow edge that becomes crisp) |
+
+"Same" means every full ride ended with exit 0 and the identical 12-step UI transition list (hash `02CDD330`), and the rail restart times agree within 0.7 s between sizes (for example Florio A 115.73 / 115.58 / 115.71 s).
+
+Findings:
+
+* No shadow acne, no peter-panning, no missing or flickering shadow and no new black area in any of the 30 captures (near-black share identical at every size, at most 0.53%, and only in the dark cave and snow frames).
+* What changes is the edge: at 1024 the edge of the moving shadow is soft, at 2048 and 4096 it is crisper (volcano is the clearest case). The change touches well under 0.2% of the frame, because the shadow shader's blur window is fixed in UV space and the maps are small in the frame. 4096 adds almost nothing over 2048 in these scenes; in the one pair compared directly (Florio A ride40) 2048 and 4096 differ by 0.000%.
+* Cost is below 0.1 ms per frame at 4096 in every course (largest: snow 0.097, cave 0.087); whole-frame GPU time moves by more than that from run to run, so the whole-frame cost is lost in the noise. The machine was shared with other jobs, so absolute frame times in the run logs are not a measure.
+* Two ab moments showed no shadow pass at all (Florio C ride40 and reef ride50); the other moment of each course has one.
+* A first batch of ab captures was discarded: the driver had `SNAP_SHADOW_RES` set in its environment, which beats the setting, so all four states rendered at 2048. They sit in `analysis/shadowres/ab_invalid` and were redone in fresh processes. The shadow-pass label in each result (`1024x1024`, `2048x2048`, `4096x4096`) is the check that the size really changed.
+
+Scored route (`florio_eval`, the post-tutorial fixture, one photo run to the professor): both the 1024 run and the 4096 run reached `wait 'ui=evaluation:End' met` and exited 0 (run ids 0-20261209_061633 and 0-20261209_061949).
+The log does not print the score values. The 4096 run took two photos through the evaluation and the 1024 run one (the route's ride is timed by game time, its photo taps by present count), so these two runs are not the same photo; the claim "scores are equal" rests on the score being computed on the CPU from game state (`docs/photo-scoring.md`), with no read-back from the shadow map. It is not a measured score comparison.
+
+Run ids (full rides are `0-20261209_<time>`, ab captures `nl-20261209_<time>`; full rides at 1024 / 2048 / 4096, then the two ab captures). Screenshots and logs: `analysis/shadowres/<course>/<size>/`, ab frames `analysis/boot/route__abcap_<stamp>_nl-<run>_NN.png` (00 = 1024, 01 = 2048, 02 = 4096, 03 = control), result sheets `analysis/shadowres/ab/<course>/` and `analysis/shadowres/diff/`.
+
+| Course | Full rides | ab captures |
+|---|---|---|
+| Florio A | 001828, 002321, 002752 | 003201 (ride40), 051819 (ride80) |
+| Florio B | 003441, 003811, 004132 | 052043, 052232 |
+| Florio C | 004554, 040450, 005220 | 052440, 052635 |
+| Badlands | 005508, 005956, 010324 | 052842, 053041 |
+| Beach | 010647, 011050, 011459 | 053255, 053446 |
+| Cave | 011946, 012331, 014120 | 053647, 053851 |
+| Jungle | 014531, 014856, 015228 | 054106, 054254 |
+| Reef | 015550, 020236, 020641 | 054456, 054704 |
+| River | 021057, 022031, 022827 | 054923, 055123 |
+| Ruins | 023513, 024213, 024604 | 055323, 055516 |
+| Sands | 025231, 025835, 030148 | 055723, 055914 |
+| Seafloor | 030523, 030911, 031311 | 060118, 060312 |
+| Snow | 031642, 032008, 032433 | 051457, 060515 |
+| SSP | 032812, 033245, 033645 | 060730, 060913 |
+| Volcano | 034101, 034605, 035132 | 061103, 061324 |

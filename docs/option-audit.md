@@ -34,8 +34,8 @@ Default is the value a new install runs. Surfaces: L = launcher, F1 = F1 menu, N
 | Anisotropic filtering | `gfx_aniso` | Look (16x Enhanced, off Original) | KEEP | Common PC row; off is the game's own filtering. Now on the Output tab. | `tests/hle/hle_tests.cpp` | no |
 | Detail preset | `gfx_preset` | Default | REMOVE | Second preset row that set nine retired rows; confusing next to Graphics preset. | `host/README.md` "Detail preset" | no |
 | Texture sharpness | `gfx_lod_bias` | auto | REMOVE | Does nothing at 1x render scale; tuning knob. | `host/README.md` | no |
-| Shadow resolution | `gfx_shadow_res` | game | REMOVE | Host change to the game's shadows; no in-game check per course. | `docs/hd-shadows.md` | no |
-| Shadow distance | `gfx_shadow_dist` | game | REMOVE | Same. | `docs/hd-shadows.md` | no |
+| Shadow resolution | `gfx_shadow_res` | game (1024) | KEEP | Back with 1024 (the game's own), 2048, 4096 (512 and 8192 left out). Tested on all 15 courses at 1024, 2048 and 4096: 45 of 45 rides reach the same end state, 30 frozen-frame comparisons show no acne, peter-panning, missing shadow or black area (only a crisper shadow edge on under 0.2% of the frame), shadow pass under 0.1 ms per frame at 4096, `florio_eval` reaches `evaluation:End` at 1024 and 4096. Not in any preset. | `docs/hd-shadows.md` "Shadow resolution row" | no |
+| Shadow distance | `gfx_shadow_dist` | game | REMOVE | Host change to the game's shadows; no in-game check per course. | `docs/hd-shadows.md` | no |
 | Ambient occlusion | `ssao_quality` | game | REMOVE | Ultra shows on the photo-select screen; host change to a game pass. | `docs/presets.md` | no |
 | Occlusion samples | `gfx_ssao_samples` | game | REMOVE | Tuning knob of the above. | | no |
 | Horizon occlusion | `gfx_ssao_hbao` | off | REMOVE | Host effect. | | no |

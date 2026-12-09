@@ -1,0 +1,14 @@
+# fixture: unlock_all_claimed
+# Shadow-resolution test route (docs/hd-shadows.md): the ride of core_florio_b.txt driven by game state (host\README.md 'Waiting on game state'), ending where ab_capture appends its own wait (docs/ab-capture.md).
+# Path on the Lental Map: [], entry Down presses: 1. Run with SNAP_NEO_SPEED=3 (rides take about a third of the time).
+wait ui=title timeout=240
+repeat @f60 @f30000 40 4 A
+wait ui=map_select:StageSelect timeout=300
+@f90 6 A
+wait ui=map_select:CourseSelect timeout=60
+@f90 6 Down
+@f270 6 A
+wait ride timeout=300
+repeat @f0 @f60000 24 4 A
+repeat @f0 @f60000 400 60 rx=0.25
+repeat @f200 @f60000 400 60 rx=-0.25
