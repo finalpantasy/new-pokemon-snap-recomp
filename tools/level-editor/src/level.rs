@@ -333,9 +333,8 @@ impl Level {
         s.alive_off = Some(base);
         s.alive = false;
         s.pos_off = Some(base + 4);
-        // export drops the path link (`drop_path`), so the copy stays where it is put
-        s.path = None;
-        s.path_idx = None;
+        // a copy of a route walker keeps its route (copies of route walkers are not yet seen in game); a
+        // stationary copy drops the path link at export (`drop_path`) so it stays where it is put
         s.rot_off = Some(base + 16);
         let (p, r) = (s.pos, s.rot);
         self.spawns.push(s);
@@ -361,7 +360,7 @@ impl Level {
             });
         }
         for s in self.spawns.iter().filter(|s| s.alive_off.is_some() && s.alive) {
-            out.push(crate::grow::Add { entity: s.entity_idx, set: vec![(10, 1, s.pos.to_vec()), (10, 2, s.rot.to_vec())], names: vec![], lists: vec![], conds_from: None, drop_path: true });
+            out.push(crate::grow::Add { entity: s.entity_idx, set: vec![(10, 1, s.pos.to_vec()), (10, 2, s.rot.to_vec())], names: vec![], lists: vec![], conds_from: None, drop_path: s.path.is_none() });
         }
         out
     }

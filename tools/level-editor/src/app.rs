@@ -490,6 +490,11 @@ impl EditorApp {
                         self.geo_dirty = true;
                         self.ov_dirty = true;
                         self.status = format!("{}: drag it where you want it", self.status);
+                        if let Sel::Spawn(l, i) = ns {
+                            if self.loaded.as_ref().is_some_and(|c| c.levels[l].spawns[i].path.is_some()) {
+                                self.status = format!("{}. This Pokémon walks a route; copies of route walkers are not yet seen in game", self.status);
+                            }
+                        }
                     }
                     Err(e) => self.status = e,
                 }
