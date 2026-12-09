@@ -265,3 +265,31 @@ Run ids (full rides are `0-20261209_<time>`, ab captures `nl-20261209_<time>`; f
 | Snow | 031642, 032008, 032433 | 051457, 060515 |
 | SSP | 032812, 033245, 033645 | 060730, 060913 |
 | Volcano | 034101, 034605, 035132 | 061103, 061324 |
+
+## Shadow distance row (1x / 2x / 4x), tested 2026-12-09
+
+The Graphics row "Shadow distance" (`gfx_shadow_dist`, env `SNAP_SHADOW_DISTANCE`, live) widens the moving shadow map's coverage k times and scales the shadow fade the same way
+(`ShadowDistanceOnBind` and `ShadowFadeOnBind` in `runtime/nvn/nvn_draw.cpp`, lookup remap in `nvn_shadowpcf.cpp`). 1x is the game's own and the default (key erased); 2x and 4x are the values the Lighting presets used.
+The map stays 1024x1024, so at k = 4 each texel covers 4 times the area. Not part of any preset. Help text says photo scores are not measured; they were not (nothing here reads the shadow map back, but that is reasoning, not a test).
+
+Method as for the shadow resolution row: full rides (`sr_core_*`, frame cap 60, hidden, muted) at 2x and 4x against the 1x rides already recorded above, and `ab_capture` frozen-frame triples (`gfx_shadow_dist=-|2|4`, first value repeated as the control; FREEZE CHECK passed in every capture used) compared with `scripts/shadowcmp diff`.
+Night: Florio entry 2 (`core_florio_b`) and Blushing Beach entry 2 (`sr_core_beach_1`, new route); day: Florio entry 1 and Blushing Beach entry 1; Florio entry 3 (Illumina Spot) too.
+
+| Course | Full rides 2x / 4x | Captures (ride seconds) | Changed pixels >24/255, 4x vs 1x | Shadow pass GPU ms (1x / 2x / 4x) | What the frames show |
+|---|---|---|---|---|---|
+| Florio day | 071254 / 071549 | 40, 80 | 0.003%, 0.004% | 0.0155/0.0135/0.0156, 0.0167/0.0163/0.0137 | grass-blade and Pokemon shadows differ in a few speckles; no acne, no gap |
+| Florio night | 073147 / 073450 | 20, 45 | 0.000%, 0.002% | 0.0416/0.0317/0.0288, 0.0219/0.014/0.0167 | the shadow under the Pokemon is a little coarser; none missing |
+| Florio Illumina | 074133 / 074410 | 20, 40 | 0.000%, 0.000% | 0.0192/0.022/0.0217, 0.0261/0.0246/0.0114 | identical to the eye |
+| Beach day | 080048 / 081402 | 25, 50 | 0.016%, 0.068% | 0.0257/0.0252/0.0249, 0.0277/0.0235/0.0254 | the largest "difference" is the teal scan ring, not a shadow |
+| Beach night | 141539 / 143740 | 25, 50, 75 | 0.013%, 0.025%, 0.002% | 0.0218/0.0213/0.0209, 0.0156/0.0163/0.0162, 0.0177/0.0161/0.0153 | at 4x a long ground shadow has a stair-stepped edge (2x: clean). No acne, peter-panning or missing shadow |
+
+Whole-frame GPU time moves by more than the shadow pass between states in the same capture (the machine was shared), so only the shadow-pass column is a cost: it is 0.01 to 0.04 ms per frame at every value and does not rise with k (the map size does not change).
+
+Other courses (ruins, snow, sands, volcano, ssp and the rest of the sweep) also ran 2x and 4x: 33 of 35 full rides in `analysis/shadowdist/results.tsv` reached `end of route reached` with the same 12 UI transitions (hash `02CDD330`).
+The two that did not were both volcano:
+
+* 4x (0-20261209_111319, exit 3, stuck before the Course Select panel): a route timeout on a loaded machine, not the setting. The same 4x rerun passed (0-20261209_135923, exit 0, hash `02CDD330`); a 1x rerun then failed too, the second failure (0-20261209_135342, frame time 290 ms, stuck after the title), so the failure follows the machine load.
+
+Findings: the far edge shows no cut-off, popping or seam in any capture; acne and peter-panning did not appear at either value. The only visible cost of 4x is a coarser, stair-stepped shadow edge on long ground shadows (beach night). 2x is clean in every capture viewed. The row's help text says edges close up get rougher.
+Frames: `analysis/shadowdist/diff/*.view.png` (first | other | difference), result sheets `analysis/shadowdist/ab/<course>/`, raw frames `analysis/boot/route__abcap_*_nl-<run>_NN.png` (00 = 1x, 01 = 2x, 02 = 4x, 03 = control).
+Capture run ids (`nl-20261209_...`): Florio day 071850, 072931; Florio night 073748, 073936; Illumina 074641, 074824; Beach day 081800, 081950; Beach night 145010, 145425, 145651. Beach night 1x ride: 0-20261209_144104.
