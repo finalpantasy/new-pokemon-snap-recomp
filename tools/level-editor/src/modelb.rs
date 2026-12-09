@@ -50,6 +50,26 @@ impl W {
     }
 }
 
+/// Entry slots that hold plain values in Florio's models but may be text in another course's.
+const STR_SLOTS: [usize; 10] = [2, 3, 5, 10, 11, 12, 13, 14, 15, 16];
+
+/// The inline bytes of a field (up to the next field or the end of the table), so a one-byte flag is not read together
+/// with the offset stored after it.
+fn raw<'a>(t: &Table<'a>, slot: usize) -> Option<&'a [u8]> {
+    let p = t.field(slot)?;
+    let end = t.pos + t.inline_size();
+    let n = (t.vtable_size().saturating_sub(4)) / 2;
+    let next = (0..n).filter_map(|s| t.field(s)).filter(|&q| q > p).min().unwrap_or(end).min(end).min(p + 4);
+    t.buf.0.get(p..next)
+}
+
+/// The field as text when it plainly is: an offset to a NUL-terminated run of printable characters.
+fn string_field<'a>(t: &Table<'a>, slot: usize) -> Option<&'a str> {
+    let s = t.str(slot)?;
+    let p = t.indirect(slot)?;
+    (t.buf.0.get(p + 4 + s.len()) == Some(&0) && s.chars().all(|c| !c.is_control())).then_some(s)
+}
+
 /// Builds a modelb from `template` (any scenery model's modelb) with one entry per (material label, shape name).
 pub fn build(template: &[u8], entries: &[(String, String)]) -> Result<Vec<u8>, String> {
     let root = Buf(template).root().ok_or("template modelb: not a FlatBuffers file")?;
@@ -77,6 +97,13 @@ pub fn build(template: &[u8], entries: &[(String, String)]) -> Result<Vec<u8>, S
         w.link(et, &e0, 0, p0)?;
         let p1 = w.string(mat);
         w.link(et, &e0, 1, p1)?;
+        // other text fields of the template entry (some courses' models carry one, e.g. slot 2): copied as they are
+        for slot in STR_SLOTS {
+            if let Some(s) = string_field(&e0, slot) {
+                let p = w.string(s);
+                w.link(et, &e0, slot, p)?;
+            }
+        }
     }
     let name = root.str(2).unwrap_or("");
     let p2 = w.string(name);
@@ -113,8 +140,14 @@ pub fn verify(template: &[u8], built: &[u8], entries: &[(String, String)]) -> Re
         if t.str(0) != Some(s.as_str()) || t.str(1) != Some(m.as_str()) {
             return Err(format!("entry {:?}/{:?} expected {s}/{m}", t.str(0), t.str(1)));
         }
-        for slot in [2usize, 3, 5, 10, 11, 12, 13, 14, 15, 16] {
-            if e0.u32(slot) != t.u32(slot) || e0.u8(slot) != t.u8(slot) {
+        for slot in STR_SLOTS {
+            if let Some(s) = string_field(&e0, slot) {
+                if t.str(slot) != Some(s) {
+                    return Err(format!("entry slot {slot} (text) differs from the template"));
+                }
+                continue;
+            }
+            if raw(&e0, slot) != raw(t, slot) {
                 return Err(format!("entry slot {slot} differs from the template"));
             }
         }

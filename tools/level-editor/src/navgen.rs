@@ -456,15 +456,13 @@ pub fn tile_of(b: &[u8]) -> Result<NavTile, String> {
 /// polygon count. Checked by reading it back.
 pub fn rewrap(b: &[u8], t: &Tile) -> Result<Vec<u8>, String> {
     let w = wrap_of(b)?;
-    let old_len = w.tile.end - w.tile.at;
     let new_len = t.bytes.len();
-    let pad = (16 - (new_len % 16)) % 16;
-    let old_pad = (16 - (old_len % 16)) % 16;
-    let tail_from = w.tile.end + old_pad.min(b.len() - w.tile.end);
-    // the tail must start where the old padding ended (keeps the tail's own alignment)
-    if b[w.tile.end..tail_from].iter().any(|&x| x != 0) {
-        return Err("navmesh file: data right after the tile".into());
-    }
+    // the tail starts after the tile's zero padding to 4 bytes (Florio pads to 16; Blushing Beach packs the next table
+    // right after it); it moves by a multiple of 16 so every alignment inside it holds
+    let r4 = ((w.tile.end + 3) & !3).min(b.len());
+    let tail_from = if b[w.tile.end..r4].iter().all(|&x| x == 0) { r4 } else { w.tile.end };
+    let base = w.tile.at + new_len;
+    let pad = (tail_from % 16 + 16 - base % 16) % 16;
     let mut out = Vec::with_capacity(b.len() + new_len);
     out.extend_from_slice(&b[..w.tile.at]);
     out.extend_from_slice(&t.bytes);

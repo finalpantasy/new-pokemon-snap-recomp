@@ -385,8 +385,18 @@ impl NavTile {
 
     /// Ground-plane area of the open ground polygons (flags not 0), in square units.
     pub fn open_area(&self, b: &[u8]) -> f32 {
+        self.open_area_near(b, 0.0, 0.0, f32::INFINITY)
+    }
+
+    /// `open_area` of the polygons whose middle (vertex average) lies within `r` of (x, z) in the ground plane.
+    pub fn open_area_near(&self, b: &[u8], x: f32, z: f32, r: f32) -> f32 {
         (0..self.poly_count)
             .filter(|&p| self.is_ground_poly(b, p) && u16_at(b, self.polys_at + POLY * p + 28).unwrap_or(0) != 0)
+            .filter(|&p| {
+                let vs = self.poly(b, p).0;
+                let m = vs.iter().fold(Vec3::ZERO, |s, &i| s + self.vert(b, i)) / vs.len().max(1) as f32;
+                r.is_infinite() || (m.x - x).hypot(m.z - z) < r
+            })
             .map(|p| {
                 let v: Vec<Vec3> = self.poly(b, p).0.iter().map(|&i| self.vert(b, i)).collect();
                 (0..v.len()).map(|i| v[i].x * v[(i + 1) % v.len()].z - v[(i + 1) % v.len()].x * v[i].z).sum::<f32>().abs() * 0.5

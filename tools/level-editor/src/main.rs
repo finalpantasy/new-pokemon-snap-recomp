@@ -31,6 +31,7 @@ mod sample;
 mod layout;
 mod level;
 mod modelb;
+mod navfit;
 mod navgen;
 mod pick;
 mod place;
@@ -602,7 +603,7 @@ fn parse_args() -> Result<Args, String> {
     Ok(a)
 }
 
-/// The leg's navmesh rebuilt by the generator from the leg's own ground collision (identity shapes), written as a mod
+/// The leg's navmesh rebuilt by the generator from the leg's own collision (ground, rock margins), written as a mod
 /// pack. The ground and everything else stay as they are, so a ride with this pack checks the generator alone.
 fn rebuild_navmesh(data: &mut course::DataRoot, name: &str, variant: u32, dir: &std::path::Path, pack: &str) -> Result<String, String> {
     let c = data.courses().into_iter().find(|c| c.name.eq_ignore_ascii_case(name)).ok_or("course not found")?;
@@ -612,17 +613,11 @@ fn rebuild_navmesh(data: &mut course::DataRoot, name: &str, variant: u32, dir: &
     for m in lc.models.iter().filter(|m| ground::is_terrain_name(&m.inst.name)) {
         let Some(src) = m.source.as_ref().and_then(|s| s.parent()) else { continue };
         let (Ok(nb), Ok(cb)) = (std::fs::read(src.join(format!("{}.navmshb", m.inst.name))), std::fs::read(src.join(format!("{}.DC4A8177", m.inst.name)))) else { continue };
-        let tile = navgen::tile_of(&nb)?;
-        let tp = navgen::TileParams::from_tile(&nb, &tile);
-        let shapes = terrain::parse_collision(&cb)?;
-        let tris: Vec<[Vec3; 3]> = shapes.iter().filter(|s| s.identity()).flat_map(|s| s.tris.iter().map(|t| t.map(|i| s.verts[i as usize]))).collect();
-        let t = navgen::build_tile(&tris, &tp)?;
-        let w = navgen::rewrap(&nb, &t)?;
-        let v = navgen::validate(&w, &navgen::tile_of(&w)?, tp.winding)?;
+        // the same path a delete takes, with nothing deleted: ground and rocks as they are, agent margin from the tile
+        let (w, rep) = hide::renav_after_hide(&nb, &cb, &cb, &[])?;
         std::fs::create_dir_all(&arch).map_err(|e| e.to_string())?;
-        let f = arch.join(format!("{}.navmshb", m.inst.name));
-        std::fs::write(&f, &w).map_err(|e| e.to_string())?;
-        out.push(format!("{}: {} -> {v}; {} -> {} bytes", m.inst.name, tile.poly_count, nb.len(), w.len()));
+        std::fs::write(arch.join(format!("{}.navmshb", m.inst.name)), &w).map_err(|e| e.to_string())?;
+        out.push(format!("{}: {rep}; {} -> {} bytes", m.inst.name, nb.len(), w.len()));
     }
     if out.is_empty() {
         return Err("no ground with a navmesh and collision on this leg".into());

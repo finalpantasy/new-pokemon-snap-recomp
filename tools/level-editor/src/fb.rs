@@ -102,7 +102,7 @@ impl<'a> Table<'a> {
         }
         Some(out)
     }
-    fn indirect(&self, slot: usize) -> Option<usize> {
+    pub fn indirect(&self, slot: usize) -> Option<usize> {
         let p = self.field(slot)?;
         Some(p + self.buf.u32_at(p)? as usize)
     }

@@ -1,0 +1,29 @@
+# fixture: unlock_all
+# Second-course remake check (2026-12-09): a remake pack on Blushing Beach leg 1 (LC_003_1_A; the sample island with the
+# beach's own ground, palm and rock materials, six placed Pokémon) from the lab hub to photo select. Course selection as in
+# host/routes/core_beach_0.txt (Lental Map cursor on Florio, "R R" picks the beach, A opens and starts it). Frame bursts at
+# rail progress 6, 15 and 30, ten seconds later, at the end of the ride and at photo select.
+# Pass: "wait 'ui=photo_submit:FolderSelect' met" and "end of route reached". Set SNAP_MODS_DIR to the folder holding the
+# pack and SNAP_INPUT_SCRIPT to this file:
+# powershell -File host\run_boot.ps1 -SaveFixture unlock_all -ShotAt 99999 -ShotMax 40 -Timeout 560
+repeat @f3100 @f7250 40 4 A
+@f7700 6 Right
+@f7880 6 Right
+@f8120 6 A
+@f8450 6 A
+repeat @f8660 @f9260 90 6 A
+wait ride timeout=400
+wait ride>=6 timeout=60
+@f0 30 shot=10
+wait ride>=15 timeout=60
+@f0 30 shot=10
+wait ride>=30 timeout=60
+@f0 30 shot=10
+repeat @f90 @f3000 120 6 A
+@f300 30 shot=10
+wait ride_end timeout=240
+@f0 30 shot=10
+repeat @f120 @f60000 90 8 A
+wait ui=photo_submit:FolderSelect timeout=300
+@f0 30 shot=10
+end @f60
