@@ -123,17 +123,31 @@ pub struct RailStats {
     pub sharp: Vec<(usize, usize, f32, f32)>,
     /// (segment, index) of neighbouring points closer than 0.25 units
     pub bunched: Vec<(usize, usize)>,
+    /// ride speed factor (the course's `rail_speed`; 1.0 = the game's own speed)
+    pub speed: f32,
 }
 
 /// Camera speed along the rail in units per second, measured on Florio leg 1: part 0 (115.74 units) took 141.0 s in
 /// three unedited runs, and 116.49 units took 142.0 s with a bend (2026-11-14). The game keeps the speed and rides the
 /// extra length, so a length change turns into a time change at this rate.
 pub const RAIL_SPEED: f32 = 0.82;
+/// Ride speed factors a pack may set (`"rail_speed"` in its `pack.json`); the runtime clamps to the same range.
+pub const RAIL_SPEED_MIN: f32 = 0.5;
+pub const RAIL_SPEED_MAX: f32 = 2.0;
+
+/// A ride speed factor in the range the runtime accepts (not a number: 1.0).
+pub fn clamp_rail_speed(f: f32) -> f32 {
+    if f.is_finite() { f.clamp(RAIL_SPEED_MIN, RAIL_SPEED_MAX) } else { 1.0 }
+}
 
 impl RailStats {
     /// Estimated change in ride time against the original rail, in seconds.
     pub fn seconds_change(&self) -> f32 {
-        (self.length - self.orig_length) / RAIL_SPEED
+        self.seconds() - self.orig_length / RAIL_SPEED
+    }
+    /// Estimated ride time of the whole rail at this course's speed, in seconds.
+    pub fn seconds(&self) -> f32 {
+        self.length / (RAIL_SPEED * self.speed)
     }
     /// One plain sentence a beginner can read: length, and ride time against the original. Only the change is given in
     /// seconds, because the speed was measured on part 0 and the short later parts were not timed.
@@ -144,7 +158,8 @@ impl RailStats {
         } else {
             format!("the ride takes about {:.1} s {} than the original", d.abs(), if d > 0.0 { "longer" } else { "shorter" })
         };
-        format!("Rail length {:.1} units: {change}", self.length)
+        let speed = if (self.speed - 1.0).abs() < 1e-3 { String::new() } else { format!(" at {:.2}x speed", self.speed) };
+        format!("Rail length {:.1} units{speed}: {change}", self.length)
     }
 }
 
@@ -170,7 +185,7 @@ pub fn rail_stats(c: &LoadedCourse) -> Option<RailStats> {
     let (l, pi) = rail_ref(c)?;
     let cur = &c.levels[l].paths[pi].segments;
     let orig = rail_original(c)?;
-    let mut st = RailStats { length: 0.0, orig_length: 0.0, sharp: vec![], bunched: vec![] };
+    let mut st = RailStats { length: 0.0, orig_length: 0.0, sharp: vec![], bunched: vec![], speed: c.rail_speed };
     for (s, seg) in cur.iter().enumerate() {
         st.length += seg_len(seg);
         st.orig_length += seg_len(&orig[s]);
@@ -657,6 +672,35 @@ pub fn write_pack_meta(mods_root: &Path, pack: &str, description: &str) -> Resul
     Ok(written)
 }
 
+/// Sets (or, at 1.0, removes) the ride speed for `course` in the pack's `pack.json`: `"rail_speed": {"LC_001_A": 1.25}`, read
+/// by runtime/mods/mods_core.cpp and applied by host/mods/neofilm.cpp. Other courses' entries and other keys stay. A pack.json
+/// without the key and a factor of 1.0 is left untouched. Returns the file when it was written.
+pub fn set_pack_rail_speed(mods_root: &Path, pack: &str, course: &str, factor: f32) -> Result<Option<PathBuf>, String> {
+    let pj = mods_root.join(sanitize_pack(pack)).join("pack.json");
+    let txt = std::fs::read_to_string(&pj).map_err(|e| format!("{}: {e}", pj.display()))?;
+    let mut v: serde_json::Value = serde_json::from_str(&txt).map_err(|e| format!("{}: {e}", pj.display()))?;
+    let o = v.as_object_mut().ok_or_else(|| format!("{}: not a JSON object", pj.display()))?;
+    let f = clamp_rail_speed(factor);
+    if (f - 1.0).abs() < 1e-6 {
+        let Some(rs) = o.get_mut("rail_speed").and_then(|r| r.as_object_mut()) else { return Ok(None) };
+        if rs.remove(course).is_none() {
+            return Ok(None);
+        }
+        if rs.is_empty() {
+            o.remove("rail_speed");
+        }
+    } else {
+        let rs = o.entry("rail_speed").or_insert_with(|| serde_json::json!({}));
+        if !rs.is_object() {
+            *rs = serde_json::json!({});
+        }
+        rs.as_object_mut().unwrap().insert(course.to_string(), serde_json::json!((f as f64 * 1000.0).round() / 1000.0));
+    }
+    std::fs::write(&pj, serde_json::to_string(&v).map_err(|e| e.to_string())? + "
+").map_err(|e| format!("{}: {e}", pj.display()))?;
+    Ok(Some(pj))
+}
+
 /// Since 2026-11-13 the game loads only packs listed in `<mods root>/mods.json`. Adds `pack` to the list (creating the file
 /// if needed) and leaves every other entry as it is. A pack already named in the file is left alone, so a pack the player
 /// turned off stays off. Returns the file path when it was written.
@@ -687,4 +731,39 @@ pub fn game_mods_dir() -> Option<PathBuf> {
         return Some(PathBuf::from(d));
     }
     std::env::var("APPDATA").ok().map(|a| Path::new(&a).join("SnapRecomp").join("mods"))
+}
+
+#[cfg(test)]
+mod rail_speed_tests {
+    use super::*;
+
+    #[test]
+    fn rail_speed_goes_into_pack_json_and_the_estimate() {
+        let root = std::env::temp_dir().join(format!("le_rail_speed_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        write_pack_meta(&root, "p", "d").unwrap();
+        let pj = root.join("p").join("pack.json");
+        let before = std::fs::read_to_string(&pj).unwrap();
+        // 1.0 on a pack without the key: the file stays exactly as it was
+        assert_eq!(set_pack_rail_speed(&root, "p", "LC_001_A", 1.0).unwrap(), None);
+        assert_eq!(std::fs::read_to_string(&pj).unwrap(), before);
+        // a factor, a second course, a clamp, then 1.0 removes one course and finally the key
+        set_pack_rail_speed(&root, "p", "LC_001_A", 1.25).unwrap();
+        set_pack_rail_speed(&root, "p", "LC_003_1_A", 9.0).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&pj).unwrap()).unwrap();
+        assert_eq!(v["rail_speed"]["LC_001_A"], serde_json::json!(1.25));
+        assert_eq!(v["rail_speed"]["LC_003_1_A"], serde_json::json!(2.0));
+        assert_eq!(v["name"], serde_json::json!("p"));
+        set_pack_rail_speed(&root, "p", "LC_003_1_A", 1.0).unwrap();
+        set_pack_rail_speed(&root, "p", "LC_001_A", 1.0).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&pj).unwrap()).unwrap();
+        assert!(v.get("rail_speed").is_none());
+        let _ = std::fs::remove_dir_all(&root);
+        // the estimate: 1.25x rides the same rail in 80% of the time
+        let st = RailStats { length: 115.74, orig_length: 115.74, sharp: vec![], bunched: vec![], speed: 1.25 };
+        assert!((st.seconds() - 115.74 / RAIL_SPEED * 0.8).abs() < 1e-3);
+        assert!(st.seconds_change() < -28.0 && st.summary().contains("1.25x") && st.summary().contains("shorter"));
+        assert_eq!(clamp_rail_speed(0.1), RAIL_SPEED_MIN);
+        assert_eq!(clamp_rail_speed(f32::NAN), 1.0);
+    }
 }

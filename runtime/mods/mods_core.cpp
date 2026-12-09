@@ -178,6 +178,58 @@ static void read_pack_json(Pack& p, std::vector<std::string>& warn) {
   if (auto* v = j.get("author")) p.author = v->str();
   if (auto* v = j.get("description")) p.description = v->str();
   if (p.name.empty()) p.name = p.id;
+  p.rail_speed.clear();
+  parse_rail_speed(txt, p.id, p.rail_speed, warn);
+}
+
+void parse_rail_speed(const std::string& pack_json, const std::string& pack_id, std::vector<std::pair<std::string, RailTable>>& out, std::vector<std::string>& warn) {
+  hle::Json j;
+  std::string err;
+  if (!hle::json_parse(pack_json, j, err)) return;
+  const hle::Json* rs = j.get("rail_speed");
+  if (!rs) return;
+  if (rs->type != hle::Json::Obj) { warn.push_back(pack_id + ": pack.json: \"rail_speed\" must be an object of course names, e.g. {\"LC_001_A\": 1.2}"); return; }
+  for (auto& [course, v] : rs->o) {
+    RailTable t;
+    bool ok = true, clamped = false;
+    auto clampf = [&](double f) { float c = (float)std::min<double>(kRailSpeedMax, std::max<double>(kRailSpeedMin, f)); clamped |= c != (float)f; return c; };
+    if (v.type == hle::Json::Num) {
+      ok = v.n > 0;
+      t.push_back({0.0f, clampf(v.n)});
+    } else if (v.type == hle::Json::Arr) {
+      for (auto& pt : v.a) {
+        if (pt.type != hle::Json::Arr || pt.a.size() != 2 || pt.a[0].type != hle::Json::Num || pt.a[1].type != hle::Json::Num || pt.a[1].n <= 0) { ok = false; break; }
+        t.push_back({(float)pt.a[0].n, clampf(pt.a[1].n)});
+      }
+      std::sort(t.begin(), t.end());
+      ok = ok && !t.empty();
+    } else {
+      ok = false;
+    }
+    if (!ok) { warn.push_back(pack_id + ": pack.json: rail_speed \"" + course + "\" skipped (a factor above 0, or a list of [progress, factor] pairs)"); continue; }
+    if (clamped) warn.push_back(pack_id + ": pack.json: rail_speed \"" + course + "\" clamped to 0.5..2.0");
+    out.push_back({lower(course), std::move(t)});
+  }
+}
+
+float rail_factor(const RailTable& t, float p) {
+  if (t.empty()) return 1.0f;
+  if (p <= t.front().first) return t.front().second;
+  for (size_t i = 1; i < t.size(); i++)
+    if (p < t[i].first) {
+      const float a = t[i - 1].first, b = t[i].first;
+      return b > a ? t[i - 1].second + (t[i].second - t[i - 1].second) * (p - a) / (b - a) : t[i].second;
+    }
+  return t.back().second;
+}
+
+const RailTable* Index::rail_speed(const std::string& stem) const {
+  const std::string k = lower(stem);
+  for (auto& p : packs) {
+    if (!p.enabled) continue;
+    for (auto& [c, t] : p.rail_speed) if (c == k) return &t;
+  }
+  return nullptr;
 }
 
 static fs::path U(const std::string& s) { return fs::u8path(s); }

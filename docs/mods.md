@@ -44,6 +44,23 @@ entries apart, so that file overrides every entry with the same name and type in
 All fields are optional text. The folder name (or the zip name without `.zip`) is the pack id used in `mods.json`, in the
 launcher and in the log.
 
+### Ride speed
+
+A pack can change how fast the NEO-ONE rides a course with `"rail_speed"`, keyed by the course archive name:
+
+```json
+{ "name": "Fast Florio", "rail_speed": { "LC_001_A": 1.25 } }
+```
+
+1.0 is the game's own speed; 1.25 rides a quarter faster, so the ride takes 20% less time. A course can instead take a list
+of `[progress, factor]` points, for example `{ "LC_001_A": [[0, 1.0], [40, 1.5]] }`. The factor is read at the rail
+progress the frame starts from (the rail object's R+0x70), linear between points and held past either end. Factors are
+clamped to 0.5 to 2.0. When a course archive (`LevelComposite/master/LC_NNN*.drp`, NNN below 100) opens, the first enabled
+pack in `mods.json` that names it sets the speed, and the log says `[mods] rail speed for lc_001_a: 1 point(s), 1.25 at the
+start`. The hook `rt_gm_neo_speed` (`host/mods/neofilm.cpp`) scales each frame's progress step; Pokémon, animations and
+timers keep real time. Without the key the ride is not touched. `SNAP_NEO_SPEED` (a tester's setting) wins over a pack. The
+course editor writes the key from its Ride speed slider or `--rail-speed`.
+
 ## Zip packs
 
 A pack can be a single `<id>.zip` in the mods root instead of a folder. Inside the zip, `pack.json` sits either at the top or

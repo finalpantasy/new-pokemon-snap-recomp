@@ -38,6 +38,8 @@ enum Action {
     Copy(Sel, Option<Vec3>),
     Remove(Sel),
     ResetRail,
+    /// the course's ride speed factor (pack.json "rail_speed")
+    SetRailSpeed(f32),
     Undo,
     Redo,
     Export(PathBuf),
@@ -503,6 +505,13 @@ impl EditorApp {
                 self.apply(label, None, w);
                 self.history.end_interaction();
             }
+            Action::SetRailSpeed(f) => {
+                if let Some(c) = self.loaded.as_mut() {
+                    c.rail_speed = edit::clamp_rail_speed(f);
+                    self.remake.project.rail_speed = ((c.rail_speed - 1.0).abs() > 1e-3).then_some(c.rail_speed);
+                    self.status = format!("Ride speed {:.2}x on {} (saved in the pack at export)", c.rail_speed, c.course);
+                }
+            }
             Action::ResetRail => {
                 let Some(c) = &self.loaded else { return };
                 let w = edit::reset_rail(c);
@@ -534,14 +543,17 @@ impl EditorApp {
                 let desc = format!("Edited {} leg {} made with the Snap level editor ({} changes)", c.course, c.variant, self.history.steps());
                 // a pack that only deletes scenery has no level changes: it still gets its pack.json and mods.json entry
                 let r = match edit::export(c, &root, &self.pack_name, &desc, false) {
-                    Err(e) if e.starts_with("nothing to export") && !self.delete_areas.is_empty() => edit::write_pack_meta(&root, &edit::sanitize_pack(&self.pack_name), &desc),
+                    Err(e) if e.starts_with("nothing to export") && (!self.delete_areas.is_empty() || c.rail_speed != 1.0) => edit::write_pack_meta(&root, &edit::sanitize_pack(&self.pack_name), &desc),
                     r => r,
                 };
+                // the ride speed goes into the pack.json just written (only when it differs from the game's own speed)
+                let r = r.and_then(|files| edit::set_pack_rail_speed(&root, &self.pack_name, &c.course, c.rail_speed).map(|_| files));
+                let speed = if c.rail_speed != 1.0 { format!(" Ride speed {:.2}x on {} (pack.json \"rail_speed\").", c.rail_speed, c.course) } else { String::new() };
                 self.export_msg = Some(match r {
                     Ok(files) => (
                         true,
                         format!(
-                            "Exported {} file(s) to {}. The pack is switched on in mods.json and loads at the next game start; set \"enabled\": false there (or delete the pack folder) to go back to the original course.",
+                            "Exported {} file(s) to {}. The pack is switched on in mods.json and loads at the next game start; set \"enabled\": false there (or delete the pack folder) to go back to the original course.{speed}",
                             files.len(),
                             root.join(edit::sanitize_pack(&self.pack_name)).display()
                         ),
@@ -2487,6 +2499,7 @@ impl EditorApp {
             c.rail().map(|r| (0..r.segments.len()).map(|i| (r.segments[i].len(), r.length(i))).collect()).unwrap_or_default();
         let stats = edit::rail_stats(c);
         let rail_start = edit::rail_ref(c).map(|(l, _)| Sel::Rail(l, 0, 0));
+        let mut speed = c.rail_speed;
         let mut show_points = self.layers.rail_points;
         egui::CollapsingHeader::new("Camera rail").default_open(true).show(ui, |ui| {
             if rail_len.is_empty() {
@@ -2500,6 +2513,9 @@ impl EditorApp {
                     st.orig_length
                 ));
             }
+            ui.add(egui::Slider::new(&mut speed, edit::RAIL_SPEED_MIN..=edit::RAIL_SPEED_MAX).step_by(0.05).text("ride speed")).on_hover_text(
+                "How fast the NEO-ONE rides this course: 1.0 is the game's own speed, 1.25 a quarter faster (the ride takes 20% less time). Saved in the pack's pack.json when you export; Pokémon keep their own timing, so events tied to rail position come earlier in real time.",
+            );
             ui.checkbox(&mut show_points, "Show rail points so I can bend the ride")
                 .on_hover_text("Click a rail point, then drag it. Keep the length close to the original so the ride takes the same time.");
             ui.horizontal(|ui| {
@@ -2521,6 +2537,9 @@ impl EditorApp {
         if show_points != self.layers.rail_points {
             self.layers.rail_points = show_points;
             self.ov_dirty = true;
+        }
+        if speed != c.rail_speed {
+            acts.push(Action::SetRailSpeed(speed));
         }
         if !advanced {
             return;

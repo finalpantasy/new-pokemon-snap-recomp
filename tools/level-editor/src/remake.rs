@@ -98,6 +98,8 @@ pub struct Project {
     pub spawns: Vec<SpawnSpec>,
     /// steepest walkable ground in degrees, for the new navmesh
     pub max_slope: f32,
+    /// ride speed factor for this course (pack.json "rail_speed"; 0.5 to 2.0), None: the game's own speed
+    pub rail_speed: Option<f32>,
     /// spots (x, z, radius) where the course's own scenery is deleted (with replace_course off: keep the rest)
     pub delete: Vec<[f32; 3]>,
 }
@@ -117,6 +119,7 @@ impl Default for Project {
             rail: RailSpec::default(),
             spawns: vec![],
             max_slope: 45.0,
+            rail_speed: None,
             delete: vec![],
         }
     }
@@ -212,6 +215,7 @@ impl Project {
             rail,
             spawns,
             max_slope: v.get("max_slope").and_then(Value::as_f64).map(|x| x as f32).unwrap_or(d.max_slope),
+            rail_speed: v.get("rail_speed").and_then(Value::as_f64).map(|x| crate::edit::clamp_rail_speed(x as f32)),
             delete: match v.get("delete") {
                 None => vec![],
                 Some(a) => a
@@ -242,6 +246,9 @@ impl Project {
             "replace_course": self.replace_course,
             "max_slope": self.max_slope,
         });
+        if let Some(f) = self.rail_speed {
+            o["rail_speed"] = json!(f);
+        }
         if let Some(s) = &self.scene {
             o["scene"] = json!(s.to_string_lossy().replace('\\', "/"));
         }

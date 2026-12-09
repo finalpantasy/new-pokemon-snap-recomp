@@ -59,6 +59,9 @@ pub struct LoadedCourse {
     pub level_errors: Vec<String>,
     pub models: Vec<PlacedModel>,
     pub load_ms: u128,
+    /// Ride speed factor for this course (1.0: the game's own speed). Written to the pack's `pack.json` as `"rail_speed"`
+    /// (runtime/mods/mods.cpp, host/mods/neofilm.cpp) and used in the ride-time estimate.
+    pub rail_speed: f32,
     /// Height and layer grids over the ground, made on the first terrain edit.
     pub terrain: Option<crate::ground::Terrain>,
 }
@@ -224,6 +227,7 @@ impl DataRoot {
             models,
             load_ms: t0.elapsed().as_millis(),
             terrain: None,
+            rail_speed: 1.0,
         })
     }
 }

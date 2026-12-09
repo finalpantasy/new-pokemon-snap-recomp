@@ -178,6 +178,9 @@ void film_apply(uint64_t this_, const char *site, bool only72) {
 // remembers the progress it left last time per rail object, takes this frame's increment (new - last) and stores last + increment * speed.
 // Nothing else is touched: the animation clock, Pokemon scripts and the camera's own timers keep real time, so only the ride covers
 // ground faster or slower (events keyed to rail position fire earlier or later in real time; photo scoring reads positions, not time).
+// The factor is SNAP_NEO_SPEED when set; else a mod pack's pack.json "rail_speed" for the course archive being ridden (one factor,
+// or [progress, factor] points looked up at R+0x70; runtime/mods/mods.cpp snap_mods_rail_speed, clamped to 0.5..2.0). Without either
+// the hook returns before touching the progress, as before.
 namespace {
 double g_neo = 1.0;
 bool g_neo_log;
@@ -200,12 +203,16 @@ namespace hle::input { bool route_on(); void route_rail(uint64_t obj, float prog
 
 extern "C" void snap_intro_rail(uint64_t R);   // host/mods/introskip.cpp (skip course intro)
 extern "C" void snap_intro_film(int film);   // host/mods/introskip.cpp (end of course, once no photo can be taken)
+extern "C" bool snap_mods_rail_speed(float prog, double *f);   // runtime/mods/mods.cpp: pack.json "rail_speed" for the course being ridden
 
 static void neo_speed_impl(Cpu *c) {
     snap_intro_rail(c->x[19]);
     if (hle::input::route_on() && c->x[19] && !IsBadReadPtr((void *)(c->x[19] + 0x70), 4)) hle::input::route_rail(c->x[19], *(float *)(c->x[19] + 0x70));
     if (!g_neo_inited) neo_init();
-    if (g_neo == 1.0 && !g_neo_log) return;
+    // the factor: SNAP_NEO_SPEED when set (a tester's override), else the active pack's "rail_speed" for this course; neither: untouched
+    double pack = 1.0;
+    const bool by_pack = g_neo == 1.0 && snap_mods_rail_speed(0.0f, &pack);
+    if (g_neo == 1.0 && !by_pack && !g_neo_log) return;
     uint64_t obj = c->x[19];
     if (!obj || IsBadReadPtr((void *)(obj + 0x70), 4)) return;
     float *pp = (float *)(obj + 0x70);
@@ -218,8 +225,10 @@ static void neo_speed_impl(Cpu *c) {
         if (g_neo_log) fprintf(stderr, "[neo] rail object %#llx (progress %g)\n", (unsigned long long)obj, *pp);
     }
     float cur = *pp;
-    if (rs->have && cur > rs->last && cur - rs->last < 5.0f && g_neo != 1.0) {
-        float scaled = rs->last + (cur - rs->last) * (float)g_neo;
+    double f = g_neo;
+    if (by_pack && rs->have) snap_mods_rail_speed(rs->last, &f);   // looked up at the progress the step starts from (R+0x70)
+    if (rs->have && cur > rs->last && cur - rs->last < 5.0f && f != 1.0) {
+        float scaled = rs->last + (cur - rs->last) * (float)f;
         *pp = scaled;
         cur = scaled;
     }

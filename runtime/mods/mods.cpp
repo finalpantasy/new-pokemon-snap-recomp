@@ -635,6 +635,33 @@ extern void (*g_snap_fs_tap_read)(uint64_t id, const void* buf, size_t n);
 extern std::vector<std::string> (*g_snap_fs_extra_rom_layers)();   // runtime/hle/fs_core.cpp, read by MountRom
 
 namespace {
+// ---- ride speed (pack.json "rail_speed"): the course archive the game opened last (levelcomposite/master/lc_NNN*, NNN < 100)
+// picks the table host/mods/neofilm.cpp reads every rail update. Null when no enabled pack names that course: the ride is untouched.
+std::atomic<const mods::RailTable*> g_rail_table{nullptr};
+void note_course(const std::string& a) {
+  const size_t p = a.find("levelcomposite/master/lc_");
+  if (p == std::string::npos || atoi(a.c_str() + p + strlen("levelcomposite/master/lc_")) >= 100) return;
+  std::call_once(g_once, init);
+  const size_t s = a.rfind('/') + 1;
+  const std::string stem = a.substr(s, a.size() - 4 - s);
+  const mods::RailTable* t = g_index.rail_speed(stem);
+  if (t != g_rail_table.load()) {
+    if (t) fprintf(stderr, "[mods] rail speed for %s: %zu point(s), %.2f at the start\n", stem.c_str(), t->size(), mods::rail_factor(*t, 0.0f));
+    else fprintf(stderr, "[mods] rail speed for %s: unchanged\n", stem.c_str());
+  }
+  g_rail_table = t;
+}
+}  // namespace
+
+// host/mods/neofilm.cpp: false when no pack sets this course's speed; else the factor at rail progress `prog`.
+extern "C" bool snap_mods_rail_speed(float prog, double* f) {
+  const mods::RailTable* t = g_rail_table.load(std::memory_order_relaxed);
+  if (!t) return false;
+  *f = mods::rail_factor(*t, prog);
+  return true;
+}
+
+namespace {
 std::mutex g_tap_mu;
 std::map<uint64_t, std::string> g_handles;                           // file handle -> normalized .drp path
 struct Range { uint64_t end; std::string archive; };
@@ -643,6 +670,7 @@ std::map<uint64_t, Range> g_ranges;                                  // buffer s
 void tap_open(uint64_t id, const char* path) {
   std::string a = mods::norm_archive(path);
   if (a.size() < 4 || a.compare(a.size() - 4, 4, ".drp") != 0) return;
+  note_course(a);
   { std::lock_guard<std::mutex> g(g_tap_mu); g_handles[id] = a; }
   ra::note_open(a);
 }
@@ -669,7 +697,10 @@ bool taps_live() {
   if (g_texdump_on) std::call_once(said, [] { fprintf(stderr, "[texdump] capture on: %s\n", mods::texdump_root().c_str()); });
   return g_state.load() == 2 || g_texdump_on;
 }
-void lazy_tap_open(uint64_t id, const char* path) { if (taps_live()) tap_open(id, path); }
+void lazy_tap_open(uint64_t id, const char* path) {
+  if (taps_live()) tap_open(id, path);
+  else if (std::strstr(path, "LevelComposite") || std::strstr(path, "levelcomposite")) note_course(mods::norm_archive(path));   // a pack may set only the ride speed
+}
 void lazy_tap_close(uint64_t id) { if (taps_live()) tap_close(id); }
 void lazy_tap_read(uint64_t id, const void* buf, size_t n) { if (taps_live()) tap_read(id, buf, n); }
 

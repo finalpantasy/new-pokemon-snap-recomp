@@ -17,6 +17,9 @@ struct Pack {
   std::string name, version, author, description;
   bool enabled = true;
   bool zip = false;          // the pack is <root>/<id>.zip
+  // pack.json "rail_speed": ride speed per course archive (lowercase stem, e.g. "lc_001_a"), as (progress, factor) points
+  // sorted by progress; one number is one point. Factors are clamped to [kRailSpeedMin, kRailSpeedMax].
+  std::vector<std::pair<std::string, std::vector<std::pair<float, float>>>> rail_speed;   // = RailTable
 };
 
 struct Override {
@@ -46,6 +49,15 @@ std::string norm_archive(const std::string& a);
 bool parse_pack_path(const std::string& rel, std::string* archive, std::string* stem, uint32_t* extcrc);
 std::string make_key(const std::string& archive_norm, const std::string& stem_lower, uint32_t extcrc);
 
+// Ride speed factor range for pack.json "rail_speed" (host/mods/neofilm.cpp scales each frame's rail progress step by it).
+constexpr float kRailSpeedMin = 0.5f, kRailSpeedMax = 2.0f;
+using RailTable = std::vector<std::pair<float, float>>;
+// Reads the "rail_speed" key of a pack.json text ({"LC_001_A": 1.25} or {"LC_001_A": [[0, 1.0], [40, 1.5]]}) into `out`;
+// bad entries are skipped with a line in `warn`. A pack.json without the key leaves `out` empty.
+void parse_rail_speed(const std::string& pack_json, const std::string& pack_id, std::vector<std::pair<std::string, RailTable>>& out, std::vector<std::string>& warn);
+// The factor at rail progress `p`: linear between points, the end factors past either end.
+float rail_factor(const RailTable& t, float p);
+
 class Index {
  public:
   std::vector<Pack> packs;
@@ -58,6 +70,8 @@ class Index {
   // `name` is the entry name as stored in the chunk; the plain name and the name minus a ".<ext>" suffix whose crc is
   // the chunk's ext id are both tried.
   const Override* find(const std::string& archive_norm, const std::string& name, uint32_t extcrc) const;
+  // The ride speed table of the highest-priority enabled pack that names course archive `stem` ("lc_001_a"), or null.
+  const RailTable* rail_speed(const std::string& stem) const;
 };
 
 // Mods root: SNAP_MODS_DIR, else %APPDATA%\SnapRecomp\mods.

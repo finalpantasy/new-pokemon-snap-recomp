@@ -53,6 +53,9 @@ impl EditorApp {
         let mut rep: Vec<String> = vec![];
         self.open(&p.course, p.leg)?;
         self.ensure_ground();
+        if let Some(c) = self.loaded.as_mut() {
+            c.rail_speed = p.rail_speed.map(crate::edit::clamp_rail_speed).unwrap_or(1.0);
+        }
         self.pack_name = p.pack.clone();
         let key = Some("course remake");
         let label = "Course remake".to_string();
@@ -108,8 +111,8 @@ impl EditorApp {
                 drawn.len(),
                 parts.iter().map(Vec::len).collect::<Vec<_>>(),
                 st.summary(),
-                st.length / edit::RAIL_SPEED,
-                edit::RAIL_SPEED,
+                st.seconds(),
+                edit::RAIL_SPEED * st.speed,
                 if sharp.is_empty() { String::new() } else { format!("; sharp turns: {}", sharp.join(", ")) }
             ));
         } else if p.replace_course {
@@ -557,7 +560,7 @@ impl EditorApp {
         }
         let c = self.loaded.as_ref().unwrap();
         let st = edit::rail_stats(c).ok_or("no rail")?;
-        Ok(format!("Rail laid: {} (about {:.0} s of ride){}", st.summary(), st.length / edit::RAIL_SPEED, if st.sharp.is_empty() { String::new() } else { format!("; {} sharp turn(s), drag those points to soften them", st.sharp.len()) }))
+        Ok(format!("Rail laid: {} (about {:.0} s of ride){}", st.summary(), st.seconds(), if st.sharp.is_empty() { String::new() } else { format!("; {} sharp turn(s), drag those points to soften them", st.sharp.len()) }))
     }
 
     /// Right panel for the Draw rail tool.
@@ -568,7 +571,8 @@ impl EditorApp {
         ui.checkbox(&mut self.remake.project.rail.smooth, "Smooth the drawn line").on_hover_text("Rounds the corners between clicks (Catmull-Rom) before laying the rail");
         let n = self.remake.drawn.len();
         let len: f32 = self.remake.drawn.windows(2).map(|w| w[0].distance(w[1])).sum();
-        ui.weak(format!("{n} point(s), {len:.1} units (about {:.0} s of ride)", len / edit::RAIL_SPEED));
+        let speed = self.loaded.as_ref().map(|c| c.rail_speed).unwrap_or(1.0);
+        ui.weak(format!("{n} point(s), {len:.1} units (about {:.0} s of ride)", len / (edit::RAIL_SPEED * speed)));
         ui.horizontal(|ui| {
             if ui.add_enabled(n > 0, egui::Button::new("Undo point")).clicked() {
                 self.remake.drawn.pop();
@@ -657,6 +661,16 @@ impl EditorApp {
                 p.spawns.len()
             ));
             ui.checkbox(&mut p.replace_course, "Replace the course's own ground, scenery and Pokémon");
+            let mut speed = p.rail_speed.unwrap_or(1.0);
+            let r = ui
+                .add(egui::Slider::new(&mut speed, edit::RAIL_SPEED_MIN..=edit::RAIL_SPEED_MAX).step_by(0.05).text("ride speed"))
+                .on_hover_text("How fast the NEO-ONE rides this course: 1.0 is the game's own speed, 1.25 a quarter faster. Written to the pack's pack.json; the game applies it while the pack is on.");
+            if r.changed() {
+                p.rail_speed = ((speed - 1.0).abs() > 1e-3).then_some(edit::clamp_rail_speed(speed));
+                if let Some(c) = self.loaded.as_mut() {
+                    c.rail_speed = p.rail_speed.unwrap_or(1.0);
+                }
+            }
             if ui
                 .add_enabled(has_path, egui::Button::new("Build into mod pack"))
                 .on_hover_text("Reopens the leg from the game files (unsaved edits are dropped), then writes the pack into the export folder (Save as a mod pack)")

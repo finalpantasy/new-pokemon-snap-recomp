@@ -115,10 +115,34 @@ int main() {
   CHECK(!ix.find("b.drp", "icon", ext_crc("nutexb")));                     // other archive
   CHECK(ix.find("a.drp", "OTHER", ext_crc("msbt")) != nullptr);
 
+  // pack.json "rail_speed": one factor or a (progress, factor) table per course, clamped to 0.5..2.0; no key, no table
+  {
+    std::vector<std::pair<std::string, RailTable>> rs;
+    std::vector<std::string> w;
+    parse_rail_speed("{\"name\":\"x\"}", "p", rs, w);
+    CHECK(rs.empty() && w.empty());
+    parse_rail_speed("{\"rail_speed\":{\"LC_001_A\":1.25,\"LC_003_1_A\":[[40,1.5],[0,1.0]],\"LC_002_A\":9,\"LC_004_A\":\"fast\",\"LC_005_A\":[[0]]}}", "p", rs, w);
+    CHECK(rs.size() == 3 && rs[0].first == "lc_001_a" && rs[0].second.size() == 1 && rs[0].second[0].second == 1.25f);
+    CHECK(rs[1].first == "lc_003_1_a" && rs[1].second.size() == 2 && rs[1].second[0].first == 0.0f);   // sorted by progress
+    CHECK(rs[2].first == "lc_002_a" && rs[2].second[0].second == kRailSpeedMax);                          // 9 clamped to 2.0
+    CHECK(w.size() == 3);   // clamped, "fast", [[0]]
+    CHECK(rail_factor(rs[0].second, 50.0f) == 1.25f);
+    CHECK(rail_factor(rs[1].second, -1.0f) == 1.0f && rail_factor(rs[1].second, 20.0f) == 1.25f && rail_factor(rs[1].second, 99.0f) == 1.5f);
+    CHECK(rail_factor({}, 3.0f) == 1.0f);
+    Index rx;
+    rx.packs.resize(3);
+    rx.packs[0].enabled = false;
+    rx.packs[0].rail_speed = {{"lc_001_a", {{0.0f, 0.5f}}}};
+    rx.packs[1].rail_speed = {{"lc_001_a", {{0.0f, 1.25f}}}};
+    rx.packs[2].rail_speed = {{"lc_001_a", {{0.0f, 2.0f}}}};
+    CHECK(rx.rail_speed("LC_001_A") && rx.rail_speed("LC_001_A")->at(0).second == 1.25f);   // first enabled pack wins
+    CHECK(!rx.rail_speed("lc_009_a"));
+  }
+
   // load(): mods.json order and enabled flags, pack.json, ignored files
   fs::path root = fs::temp_directory_path() / "snap_mods_test";
   fs::remove_all(root);
-  write(root / "packA" / "pack.json", "{\"name\":\"Pack A\",\"version\":\"1.0\",\"author\":\"t\",\"description\":\"d\"}");
+  write(root / "packA" / "pack.json", "{\"name\":\"Pack A\",\"version\":\"1.0\",\"author\":\"t\",\"description\":\"d\",\"rail_speed\":{\"LC_001_A\":1.2}}");
   write(root / "packA" / "common/UI/x.drp/icon.nutexb", "AAAA");
   write(root / "packB" / "pack.json", "{\"name\":\"Pack B\"}");
   write(root / "packB" / "common/UI/x.drp/icon.nutexb", "BBBB");
@@ -139,6 +163,7 @@ int main() {
     CHECK(e && i2.packs[e->pack].id == "packB");
     CHECK(!i2.find("common/ui/x.drp", "off", ext_crc("msbt")));
     CHECK(w.size() == 1);        // "missing" folder
+    CHECK(i2.rail_speed("lc_001_a") && i2.rail_speed("lc_001_a")->at(0).second == 1.2f && !i2.rail_speed("lc_003_1_a"));   // from packA's pack.json
     CHECK(i2.rom_layers.size() == 1 && i2.packs[i2.rom_layers[0].second].id == "packA");
     CHECK(fs::path(i2.rom_layers[0].first) == root / "packA" / "romfs");
     CHECK(i2.conflicts.size() == 1 && i2.conflicts[0].path == "common/UI/x.drp/icon.nutexb");   // the file as named in the pack

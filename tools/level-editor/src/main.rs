@@ -58,6 +58,7 @@ struct Args {
     moves: Vec<(usize, usize, Vec3)>,
     export: Option<PathBuf>,
     pack: Option<String>,
+    rail_speed: Option<f32>,
     rail_view: Option<f32>,
     layout: bool,
     rail_info: bool,
@@ -358,6 +359,7 @@ fn parse_args() -> Result<Args, String> {
         moves: vec![],
         export: None,
         pack: None,
+        rail_speed: None,
         rail_view: None,
         layout: false,
         rail_info: false,
@@ -594,8 +596,9 @@ fn parse_args() -> Result<Args, String> {
             "--list-species" => a.list_species = true,
             "--export" => a.export = Some(val()?.into()),
             "--pack" => a.pack = Some(val()?),
+            "--rail-speed" => a.rail_speed = Some(val()?.parse::<f32>().map_err(|e| format!("--rail-speed: {e}"))?),
             "-h" | "--help" => {
-                println!("level-editor [--data DIR] [--course LC_001_A] [--variant 1] [--select L:I] [--move L:I:dx,dy,dz] [--delete x,z[,radius]] [--export DIR --pack NAME] [--procgen course.json [--procgen-opts band,swing,relief,props,spawns] [--procgen-replace] [--procgen-free-length]] [--shot out.png] [--size WxH] [--advanced] [--summary] [--selftest]\n  course remake: [--project project.json --export DIR [--pack NAME]] [--sample-island DIR [--sample-species CH_007,CH_016]] [--list-species] [--rebuild-navmesh --export DIR --pack NAME]");
+                println!("level-editor [--data DIR] [--course LC_001_A] [--variant 1] [--select L:I] [--move L:I:dx,dy,dz] [--delete x,z[,radius]] [--export DIR --pack NAME [--rail-speed 0.5..2.0]] [--procgen course.json [--procgen-opts band,swing,relief,props,spawns] [--procgen-replace] [--procgen-free-length]] [--shot out.png] [--size WxH] [--advanced] [--summary] [--selftest]\n  course remake: [--project project.json --export DIR [--pack NAME]] [--sample-island DIR [--sample-species CH_007,CH_016]] [--list-species] [--rebuild-navmesh --export DIR --pack NAME]");
                 std::process::exit(0);
             }
             _ => return Err(format!("unknown argument {k}")),
@@ -1553,6 +1556,10 @@ fn main() {
     for &(x, z, r) in &args.deletes {
         ed.delete_areas.push(hide::Corridor::circle(x, z, r));
         println!("deleting the course's own scenery within {r} of ({x}, {z}) at export");
+    }
+    if let (Some(f), Some(c)) = (args.rail_speed, ed.loaded.as_mut()) {
+        c.rail_speed = edit::clamp_rail_speed(f);
+        println!("ride speed {:.2}x (rail {:.1} units, about {:.0} s)", c.rail_speed, edit::rail_stats(c).map(|s| s.length).unwrap_or(0.0), edit::rail_stats(c).map(|s| s.seconds()).unwrap_or(0.0));
     }
     if let Some(dir) = &args.export {
         let pack = args.pack.clone().unwrap_or(format!("{course_name}-edit"));
