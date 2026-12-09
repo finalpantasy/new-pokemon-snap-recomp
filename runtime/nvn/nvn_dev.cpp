@@ -533,6 +533,13 @@ static void update_timing() {
 void dev_overlay_set(bool on) { if (!dev_on()) return; g_overlay.store(on); update_timing(); }
 
 // ---- control channel ---------------------------------------------------------------------------------------------------
+// nvn_devbridge.cpp: the bridge verbs (docs/dev-bridge.md). begin: 0 = not a bridge verb, 1 = answered in *out, 2 = started, call step every
+// present until it returns true (its answer in *out). cancel drops a started verb (timeout).
+int dev_bridge_begin(const char* line, std::string* out);
+bool dev_bridge_step(std::string* out);
+void dev_bridge_cancel();
+void dev_bridge_init();   // first present: starts watching which course pack is opened (for `info`)
+
 namespace {
 std::string g_ctl; bool g_ctlInit = false;
 double g_nextPoll = 0, g_nextScan = 0;
@@ -616,22 +623,54 @@ std::string handle_cmd(const std::string& line) {
   return std::string("err unknown command ") + verb + "\n";
 }
 
+// A command file in progress. Bridge verbs (nvn_devbridge.cpp: state, shot, wait, ...) can take several presents; the lines after one wait
+// for it, and <pid>.out is written once, when the whole file is done. Files with only the classic verbs still answer in the poll that read them.
+struct Batch { std::vector<std::string> lines; size_t next = 0; std::string out; bool pending = false; double t0 = 0; };
+Batch g_batch;
+bool g_busy = false;
+constexpr double kBridgeTimeout = 120.0;   // one deferred verb; after this it answers "err timeout"
+
+bool run_batch() {   // true when the batch is finished
+  if (g_batch.pending) {
+    std::string o;
+    if (now_s() - g_batch.t0 > kBridgeTimeout) { dev_bridge_cancel(); g_batch.out += "err timeout\n"; g_batch.pending = false; }
+    else if (dev_bridge_step(&o)) { g_batch.out += o; g_batch.pending = false; }
+    else return false;
+  }
+  while (g_batch.next < g_batch.lines.size()) {
+    const std::string line = g_batch.lines[g_batch.next++];
+    std::string o;
+    const int r = dev_bridge_begin(line.c_str(), &o);
+    if (r == 0) { g_batch.out += handle_cmd(line); continue; }
+    g_batch.out += o;
+    if (r == 2) { g_batch.pending = true; g_batch.t0 = now_s(); return false; }
+  }
+  return true;
+}
+
 void ctl_poll() {
+  if (g_busy) {
+    if (!run_batch()) return;
+    write_file(ctl_path(".out"), g_batch.out);
+    g_busy = false;
+    return;
+  }
   const std::string cmd = ctl_path(".cmd");
   std::string body;
   if (!file_exists(cmd) || !read_file(cmd, &body)) return;
   DeleteFileW(W(cmd).c_str());   // consume first: a script waits for this file to vanish, then reads <pid>.out
-  std::string out;
+  g_batch = Batch{};
   size_t i = 0;
   while (i <= body.size()) {
     size_t e = body.find('\n', i);
     if (e == std::string::npos) e = body.size();
     std::string line = body.substr(i, e - i);
     while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
-    if (!line.empty() && line[0] != '#') out += handle_cmd(line);
+    if (!line.empty() && line[0] != '#') g_batch.lines.push_back(line);
     i = e + 1;
   }
-  write_file(ctl_path(".out"), out);
+  if (!run_batch()) { g_busy = true; return; }
+  write_file(ctl_path(".out"), g_batch.out);
 }
 }  // namespace
 
@@ -643,6 +682,7 @@ void dev_frame(uint64_t) {
   if (!dev_on()) return;
   static bool started = [] {
     ctl_init();
+    dev_bridge_init();
     if (const char* o = getenv("SNAP_DEV_OVERLAY"); o && *o && atoi(o) != 0) g_overlay.store(true);
     if (const char* o = getenv("SNAP_DEV_TIMING"); o && *o && atoi(o) != 0) g_timing.store(true);
     if (const char* o = getenv("SNAP_DEV_RENDERER_MARKS"); o && *o && atoi(o) != 0) g_all.store(true);
@@ -652,7 +692,8 @@ void dev_frame(uint64_t) {
   (void)started;
   const double t = now_s();
   drain_results();
-  if (t >= g_nextPoll) { g_nextPoll = t + 0.1; ctl_poll(); }
+  if (g_busy) ctl_poll();   // a deferred bridge verb in progress: step it every present
+  else if (t >= g_nextPoll) { g_nextPoll = t + 0.1; ctl_poll(); }
   if (t >= g_nextScan) { g_nextScan = t + 0.25; shader_scan(); }
   bool dirty = false;
   { std::lock_guard<std::mutex> lk(g_tm); dirty = g_passesDirty; g_passesDirty = false; }

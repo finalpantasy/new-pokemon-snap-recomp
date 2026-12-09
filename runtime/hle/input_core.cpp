@@ -1727,3 +1727,15 @@ Hub& hub() {
 }
 
 }  // namespace hle::input
+
+// Dev bridge `info` (runtime/nvn/nvn_devbridge.cpp): the current rail's progress and presents since it last advanced, even while it stands still
+// (free camera, frozen world). 0 when no rail was seen.
+namespace hle::input {
+extern "C" int snap_route_rail_raw(float* prog, int* ago) {
+  std::lock_guard<std::mutex> lk(g_rs_mu);
+  if (g_rail_cur < 0) return 0;
+  *prog = g_rail[g_rail_cur].prog;
+  *ago = (int)nvn::g_presentCount - g_rail[g_rail_cur].f_adv;
+  return 1;
+}
+}  // namespace hle::input

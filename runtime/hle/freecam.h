@@ -51,6 +51,8 @@ void poll(const hle::input::RawInput& raw, hle::input::PadSample& pad, hle::inpu
 // fclook=<yaw>,<pitch> (degrees per second), fcpose=<right>,<up>,<fwd>,<yaw>,<pitch> (offsets from the rail pose), fcfov=<deg>,
 // fcshot, fcfreeze=on|off, fcspeed=<step>. script_begin clears the per-poll script state, script_token adds one active token,
 // script_end applies it. All three run on the poll thread.
+void dev_request(int on, int freeze, const float* pose);   // dev bridge (docs/dev-bridge.md); see freecam.cpp
+bool dev_pending();
 bool script_valid_token(const std::string& t);
 void script_begin();
 void script_token(const std::string& t);

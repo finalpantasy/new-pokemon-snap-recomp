@@ -5,8 +5,10 @@ tools/*
 !tools/level-editor/
 !tools/studio/
 !tools/hd-shadows/
+!tools/snapctl/
 tools/hd-shadows/target/
 tools/level-editor/target/
+tools/snapctl/target/
 tools/level-editor/shots/
 *.nsp
 *.xci

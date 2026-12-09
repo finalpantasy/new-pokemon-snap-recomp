@@ -1,0 +1,14 @@
+[package]
+name = "snapctl"
+version = "0.1.0"
+edition = "2021"
+description = "Dev bridge client: sends control-channel commands to a running SNAP_DEV=1 game (docs/dev-bridge.md)"
+license = "MIT"
+publish = false
+
+[dependencies]
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1

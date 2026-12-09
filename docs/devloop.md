@@ -67,6 +67,11 @@ glslangValidator process (BelowNormal, hidden) and applied at the next frame bou
 `[dev] shader <name> reloaded live in N ms (generation G)`; on an error it shows `[dev] shader <name>: COMPILE ERROR, keeping the previous shader`
 and the red box. Consumers must poll `dev_spv_changed`. Dropping a `<name>.spv` in the folder also works (for a shader without a source file).
 
+## Dev bridge
+
+State save/load, clean shots, F1 options, free camera pose and freeze, `wait`, `info`, plus the `snapctl` CLI and a boot script that parks a
+game in a course: `docs/dev-bridge.md`.
+
 ## Scripts: use a private control directory
 
 Control files are named by game process id, and every SNAP_DEV game on the PC writes to the same `build/ctl`. A script that picks "the newest

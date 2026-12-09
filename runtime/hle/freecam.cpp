@@ -32,6 +32,8 @@ struct ScriptState {
   int on_req = -1;          // 1 on, 0 off
   bool toggle = false, shot = false;
 } g_sc, g_sc_prev;
+// dev bridge requests (docs/dev-bridge.md, control channel, present thread), guarded by g_mu: one-shot until the camera hook consumes them
+struct DevReq { int on = -1; int freeze = -1; bool pose = false; float p[5] = {0, 0, 0, 0, 0}; bool staged = false; } g_dev;   // staged: poll copied it into g_in
 
 int key_id(const char* n) { return hle::input::key_from_name(n); }
 
@@ -98,6 +100,7 @@ bool take_leave() { return g_leave.exchange(false); }
 void consume(Input* out) {
   std::lock_guard<std::mutex> lk(g_mu);
   *out = g_in;
+  if (g_dev.staged) { const int on = g_dev.on; g_dev = DevReq{}; g_dev.on = on; g_in.pose_set = false; g_in.freeze_set = -1; }   // dev requests: delivered once (the on/off is the poll's)
   g_in.look_px[0] = g_in.look_px[1] = 0;
   g_in.speed_steps = 0;
   g_in.roll_lock_toggles = 0;
@@ -125,6 +128,9 @@ void poll(const hle::input::RawInput& raw, hle::input::PadSample& pad, hle::inpu
   if (g_sc.on_req == 1 && !g_on.load() && ride_active()) set_active(true, "script");
   if (g_sc.on_req == 0) set_active(false, "script");
   if (e_s_tog.rise(g_sc.toggle)) set_active(!g_on.load(), "script");
+  { int dv; { std::lock_guard<std::mutex> lk(g_mu); dv = g_dev.on; g_dev.on = -1; }   // the dev bridge's own on/off
+    if (dv == 1 && !g_on.load() && ride_active()) set_active(true, "dev bridge");
+    if (dv == 0 && g_on.load()) set_active(false, "dev bridge"); }
 
   if (!g_on.load()) {   // off: the game reads the pad as mapped
     e_f7.prev = e_f9.prev = e_home.prev = e_g.prev = e_x.prev = e_y.prev = e_b.prev = e_lb.prev = e_rb.prev = e_wup.prev = e_wdn.prev = e_s_shot.prev = false;
@@ -180,6 +186,9 @@ void poll(const hle::input::RawInput& raw, hle::input::PadSample& pad, hle::inpu
   in.fov_set = g_sc.fov_set; in.fov_deg = g_sc.fov;
   in.freeze_set = g_sc.freeze;
   in.speed_set = g_sc.speed;
+  if (g_dev.pose) { in.pose_set = true; std::memcpy(in.pose, g_dev.p, sizeof in.pose); }
+  if (g_dev.freeze >= 0) in.freeze_set = g_dev.freeze;
+  if (g_dev.pose || g_dev.freeze >= 0) g_dev.staged = true;
 
   for (int i = 0; i < 3; ++i) in.move[i] = std::clamp(mv[i], -1.f, 1.f);
   in.look_stick[0] = std::clamp(look[0], -1.f, 1.f);
@@ -223,4 +232,17 @@ void script_token(const std::string& t) {
   }
 }
 void script_end() {}
+}  // namespace hle::freecam
+
+namespace hle::freecam {
+// Dev bridge (runtime/nvn/nvn_devbridge.cpp): on (1 / 0 / -1 untouched), freeze (1 / 0 / -1), pose (5 floats as fcpose, or null). The on/off is
+// applied at the next input poll (only during a ride, like the hotkey); freeze and pose reach the camera hook once, at the next frame it builds.
+void dev_request(int on, int freeze, const float* pose) {
+  std::lock_guard<std::mutex> lk(g_mu);
+  if (on >= 0) g_dev.on = on;
+  if (freeze >= 0) g_dev.freeze = freeze;
+  if (pose) { g_dev.pose = true; std::memcpy(g_dev.p, pose, sizeof g_dev.p); }
+  g_dev.staged = false;   // a new request waits for the next poll to stage it
+}
+bool dev_pending() { std::lock_guard<std::mutex> lk(g_mu); return g_dev.on >= 0 || g_dev.freeze >= 0 || g_dev.pose; }
 }  // namespace hle::freecam

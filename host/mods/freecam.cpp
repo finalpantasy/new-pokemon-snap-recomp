@@ -248,3 +248,19 @@ extern "C" bool snap_freecam_camera(Cpu *c, float *half, float *far_) {
   if (far_) *far_ = S.far_now;
   return true;
 }
+
+// Dev bridge (runtime/nvn/nvn_devbridge.cpp, `freecam pose get`): the free camera's pose as the offsets an fcpose / `freecam pose set` takes
+// (right, up, forward from the rail camera latched at switch-on, then yaw right + and pitch up + in degrees), the absolute eye, and the
+// frozen flag. 0 while the camera is off. Plain float reads of the camera hook's state: a value can be one frame old.
+extern "C" int snap_freecam_pose_get(float rel[5], float eye[3], int *frozen) {
+  if (!S.on) return 0;
+  const V3 d = S.pos - S.e0;
+  rel[0] = dot(d, S.r0); rel[1] = dot(d, S.u0); rel[2] = dot(d, S.f0);
+  V3 fh0 = {S.f0.x, 0, S.f0.z}; fh0 = len(fh0) > 1e-6f ? norm(fh0) : V3{0, 0, 1};
+  const V3 rh0 = right_of(fh0);
+  rel[3] = std::atan2(dot(S.fh, rh0), dot(S.fh, fh0)) / kDeg;
+  rel[4] = (S.pitch - std::asin(std::clamp(S.f0.y, -1.0f, 1.0f))) / kDeg;
+  eye[0] = S.pos.x; eye[1] = S.pos.y; eye[2] = S.pos.z;
+  *frozen = S.frozen ? 1 : 0;
+  return 1;
+}

@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -23,6 +24,8 @@ namespace {
 std::atomic<int> g_req{0};
 struct Pending { VkBuffer buf = VK_NULL_HANDLE; VkDeviceMemory mem = VK_NULL_HANDLE; void* map = nullptr; uint32_t w = 0, h = 0; bool bgra = false; int present = 0; };
 Pending g_p;   // render thread only (FcShotAfterDraw and FcShotAfterSubmit both run on the present path)
+// dev bridge `shot <path>` (nvn_devbridge.cpp): the next shot goes to this path; g_devDone counts finished dev shots, g_devMsg is the last result
+std::mutex g_devMu; std::string g_devPath, g_devMsg; int g_devDone = 0;
 int g_n;
 
 std::wstring widen(const std::string& s) {
@@ -110,10 +113,29 @@ void FcShotAfterSubmit(Host* h, VkSemaphore timeline, uint64_t value) {
   SYSTEMTIME st; GetLocalTime(&st);
   char name[160];
   snprintf(name, sizeof name, "/freecam_%04d%02d%02d_%02d%02d%02d_%d.png", st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond, ++g_n);
-  const std::string path = dir + name;
+  std::string path = dir + name;
+  std::string devPath;
+  { std::lock_guard<std::mutex> lk(g_devMu); devPath.swap(g_devPath); }
+  if (!devPath.empty()) { path = devPath; std::filesystem::create_directories(std::filesystem::path(widen(path)).parent_path(), ec); }
   const bool ok = write_png(path, px, p.w, p.h);
   fprintf(stderr, "[freecam] clean shot %s %s (%ux%u, present %d)\n", ok ? "saved" : "FAILED", path.c_str(), p.w, p.h, p.present);
+  if (!devPath.empty()) {
+    char m[600]; snprintf(m, sizeof m, "%s %s %ux%u present %d", ok ? "ok shot" : "err shot failed", path.c_str(), p.w, p.h, p.present);
+    std::lock_guard<std::mutex> lk(g_devMu); g_devMsg = m; ++g_devDone;
+  }
 }
 }  // namespace nvn
 
 extern "C" void nvnHostFreecamShot(void) { nvn::g_req.store(1); }
+// Dev bridge: one clean shot to `path` (UTF-8); returns the number of dev shots finished before this request (wait for nvnHostDevShotDone > it).
+extern "C" int nvnHostDevShot(const char* path) {
+  std::lock_guard<std::mutex> lk(nvn::g_devMu);
+  nvn::g_devPath = path ? path : "";
+  nvn::g_req.store(1);
+  return nvn::g_devDone;
+}
+extern "C" int nvnHostDevShotDone(char* msg, int cap) {
+  std::lock_guard<std::mutex> lk(nvn::g_devMu);
+  if (msg && cap > 0) snprintf(msg, (size_t)cap, "%s", nvn::g_devMsg.c_str());
+  return nvn::g_devDone;
+}
