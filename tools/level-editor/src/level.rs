@@ -75,6 +75,8 @@ pub struct Spawn {
     pub entity_idx: usize,
     pub alive_off: Option<usize>,
     pub alive: bool,
+    /// Appear conditions (signal, test, value), spawn field 4.
+    pub conds: Vec<(u32, u8, u32)>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -93,6 +95,8 @@ pub struct Level {
     pub species: Vec<u32>,
     /// Entity whose spawn conditions added spawn copies take (see `start_conds_donor`).
     pub start_conds: Option<usize>,
+    /// The signal and value the rail sets at its first point record (see `start_signal`).
+    pub start_signal: Option<(u32, u32)>,
     pub env_params: Vec<String>,
     /// Working copy of the file. Edits patch floats in place, so unedited data stays byte-identical.
     pub data: Vec<u8>,
@@ -256,6 +260,7 @@ pub fn parse(bytes: &[u8], file: &str) -> Result<Level, String> {
             entity_idx,
             alive_off: None,
             alive: true,
+            conds: vec![],
         });
     }
 
@@ -266,6 +271,10 @@ pub fn parse(bytes: &[u8], file: &str) -> Result<Level, String> {
         }
     }
     lv.start_conds = lv.rail.and_then(|r| start_conds_donor(bytes, r));
+    lv.start_signal = lv.rail.and_then(|r| start_signal(bytes, r));
+    for s in lv.spawns.iter_mut() {
+        s.conds = spawn_conds(bytes, s.entity_idx).map(|x| x.0).unwrap_or_default();
+    }
     lv.species = root.u32s(11);
     if let Some(env) = root.table(13) {
         lv.env_params = env.tables(1).iter().filter_map(|p| p.str(0).map(str::to_string)).collect();
@@ -324,6 +333,9 @@ impl Level {
         s.alive_off = Some(base);
         s.alive = false;
         s.pos_off = Some(base + 4);
+        // export drops the path link (`drop_path`), so the copy stays where it is put
+        s.path = None;
+        s.path_idx = None;
         s.rot_off = Some(base + 16);
         let (p, r) = (s.pos, s.rot);
         self.spawns.push(s);
@@ -349,7 +361,7 @@ impl Level {
             });
         }
         for s in self.spawns.iter().filter(|s| s.alive_off.is_some() && s.alive) {
-            out.push(crate::grow::Add { entity: s.entity_idx, set: vec![(10, 1, s.pos.to_vec()), (10, 2, s.rot.to_vec())], names: vec![], lists: vec![], conds_from: None, drop_path: false });
+            out.push(crate::grow::Add { entity: s.entity_idx, set: vec![(10, 1, s.pos.to_vec()), (10, 2, s.rot.to_vec())], names: vec![], lists: vec![], conds_from: None, drop_path: true });
         }
         out
     }
@@ -591,4 +603,43 @@ pub fn spawn_conds(bytes: &[u8], entity: usize) -> Option<(Vec<(u32, u8, u32)>, 
 /// The scene node id of the entity with hash `hash`.
 pub fn node_of(bytes: &[u8], hash: u32) -> Option<u32> {
     Buf(bytes).root()?.tables(3).iter().find(|n| n.u32(2) == Some(hash))?.u32(1)
+}
+
+/// The signal and value set by the first kind 3 item among the events the rail's point records name, in rail order:
+/// on Florio leg 1, 0x07444cbb = 1 at the first point. Spawns waiting on it are out from the ride's start.
+pub fn start_signal(bytes: &[u8], rail: u32) -> Option<(u32, u32)> {
+    let root = Buf(bytes).root()?;
+    let ents = root.tables(2);
+    let rail_t = ents.iter().filter(|e| e.u32(1) == Some(rail)).find_map(|e| e.tables(0).iter().filter_map(component_body).find(|c| c.0 == 8).map(|c| c.1))?;
+    let events = root.tables(4);
+    let seg = rail_t.tables(1).into_iter().next()?;
+    for rec in seg.tables(2) {
+        for item in rec.tables(0) {
+            let Some(ev) = item.u32(1).and_then(|id| events.iter().find(|e| e.u32(0) == Some(id))) else { continue };
+            for it in ev.tables(1) {
+                if let Some((3, set)) = component_body(&it) {
+                    return Some((set.u32(0)?, set.u32(1).unwrap_or(0)));
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Signal 0xf3ef63a3: on most spawns with a test and a value from 1 to 3, likely the course's research level.
+pub const LEVEL_SIGNAL: u32 = 0xf3ef63a3;
+
+impl Level {
+    /// Whether spawn `i` is out from the ride's start on every research level and stands at its own point: it waits
+    /// for the rail-start signal and nothing else, apart from a research-level test that every level passes (test 5
+    /// with value 1 or less, test 3 with value 3 or more; read as at-least and at-most, an assumption from the data),
+    /// and it has no route. Copies of other spawns may wait on signals the ride never sets, or walk their source's route.
+    pub fn always_on(&self, i: usize) -> bool {
+        let (Some(s), Some((key, val))) = (self.spawns.get(i), self.start_signal) else { return false };
+        if s.path.is_some() || s.pos_from_path || s.alive_off.is_some() {
+            return false;
+        }
+        let ok = |&(k, t, v): &(u32, u8, u32)| (k == key && t == 0 && v == val) || (k == LEVEL_SIGNAL && ((t == 5 && v <= 1) || (t == 3 && v >= 3)));
+        s.conds.iter().any(|c| c.0 == key && c.2 == val) && s.conds.iter().all(ok)
+    }
 }

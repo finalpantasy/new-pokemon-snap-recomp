@@ -968,6 +968,12 @@ fn selftest(data: &mut course::DataRoot, name: &str, variant: u32) -> Result<boo
         }
     }
     check("grown files re-parse with the copies", grown_ok, format!("{} files", files.len()));
+    // dependable sources: out from the ride start on every research level, no route
+    let on: Vec<usize> = (0..lc.levels[li].spawns.len()).filter(|&i| lc.levels[li].always_on(i)).collect();
+    let names: std::collections::BTreeSet<&str> = on.iter().map(|&i| lc.levels[li].spawns[i].label.as_str()).collect();
+    println!("  always-on spawns on {}: {} {on:?} ({names:?}), start signal {:x?}", lc.levels[li].name, on.len(), lc.levels[li].start_signal);
+    let florio = lc.levels[li].name == "LV_MAP_001_1_A";
+    check("copy sources wait only for the rail start", !florio || (on.contains(&5) && on.contains(&72) && !on.contains(&6) && !on.contains(&14)), format!("{} spawns", on.len()));
     let w = edit::remove(&lc, ssel)?;
     h.apply(&mut lc, "remove spawn copy", None, w);
     check("remove hides the copy", !lc.levels[li].spawns.last().unwrap().alive && lc.levels[li].adds().len() == 0, String::new());
