@@ -385,6 +385,8 @@ static VkPipeline GplGetLib(Host* h, int kind, const GplKey& key, VkGraphicsPipe
 // `optLater` != null (a pipeline the game waits for) with gfx_gpl on: the driver's cache is asked first (FAIL_ON_PIPELINE_COMPILE_REQUIRED, so a hit costs what it
 // always did); on a miss the pipeline is fast-linked from libraries and *optLater is set: the caller must compile the whole pipeline later and replace this one.
 VkPipeline CreateGraphicsPipelineImpl(Host* h, const PipeDesc& pd, StageProg* const st[6], VkPipelineLayout layout, bool* optLater) {
+  { static const int delayMs = [] { const char* e = getenv("SNAP_PIPELINE_DELAY_MS"); return e ? atoi(e) : 0; }();   // test only: a slow driver compile (clean driver cache), inline and background
+    if (delayMs > 0) Sleep((DWORD)delayMs); }
   static std::mutex fragMu;   // StageProg::fragMods is shared by every pipeline built from the same fragment stage
   auto valid = [&](int s) { return st[s] && st[s]->valid; };
   const VkPrimitiveTopology topo = (VkPrimitiveTopology)pd.topo;
@@ -668,6 +670,13 @@ static bool PipelineDeferScene(const ReplayCtx& cx) {
   return (t->b.format == FMT_RGBA16F && !(t->b.flags & TF_DISPLAY)) || t->b.format == FMT_DEPTH32F;
 }
 
+static bool PipelineSkipSafe(const PipeDesc& pd) {
+  static const bool all = [] { const char* e = getenv("SNAP_PIPELINE_SKIP_ALL"); return e && *e == '1'; }();
+  if (all) return true;
+  DsSt dsv; dsv.bits = pd.dsBits;
+  return pd.blendEn != 0 && DsGet(dsv, DS_DW, 1) == 0;
+}
+
 VkPipeline GetPipeline(ReplayCtx& cx, DrawState& d, VkPrimitiveTopology topo, const RtInfo& rt) {
   Host* h = cx.h;
   snap_perf::Scope perfGet(snap_perf::C_GETPIPE);
@@ -688,6 +697,18 @@ VkPipeline GetPipeline(ReplayCtx& cx, DrawState& d, VkPrimitiveTopology topo, co
     mustHave = rt0->drawStreak < 3;
   }
   if (!mustHave && PipelineShutterWindow()) mustHave = true;   // a photo is being taken: no skipped draws
+  // Skip rule (2026-12-09): only a blended draw that writes no depth may be dropped for a frame while its pipeline compiles (particles, glows, water
+  // overlays: a missing one is hardly seen). Opaque draws and anything that writes depth are scene geometry and depth pre-passes: dropping them left a
+  // black scene with the already-built transparent draws on top (v1.4.0 report, slow compiles on a clean driver cache). They wait for the background
+  // compile (hot job) or compile inline: a hitch, not a hole. SNAP_PIPELINE_SKIP_ALL=1 restores the old skip-anything behaviour.
+  if (!mustHave && !PipelineSkipSafe(pd)) {
+    mustHave = true;
+    static std::atomic<bool> logged{false};   // runs for every per-frame opaque draw, compiled or not: log once that the rule is active, no per-draw counter
+    if (!logged.load(std::memory_order_relaxed) && !logged.exchange(true)) {
+      DsSt dsx; dsx.bits = pd.dsBits;
+      Log("pipeline skip rule active: opaque and depth-writing draws never skip (first: blend %u depthWrite %u vs=%s fs=%s)", (unsigned)pd.blendEn, DsGet(dsx, DS_DW, 1), pd.stage[0], pd.stage[1]);
+    }
+  }
   // SNAP_PIPELINE_DEFER=1 (off by default): a draw into the game's main scene colour or depth target (RGBA16F / DEPTH32F, 1920x1080 guest size: redrawn every
   // frame, never a photo, Evaluation or UI target) that is only must-have because the target is in its first two frames is skipped like any per-frame draw,
   // and its pipeline compiles on the worker pool. Not during the shutter window. Costs a missing object for a frame or two after a course load; saves the
