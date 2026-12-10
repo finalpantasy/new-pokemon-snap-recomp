@@ -349,6 +349,10 @@ std::vector<Opt>& graphics_opts() {
       {"gfx_aniso", "Anisotropic filtering", kChoice, kLive,
        "Keeps ground and walls sharp when you look at them from a shallow angle. The original game does not force any (Off keeps its own filtering); 16x costs almost nothing on a PC GPU.",
        snapdef::def("SNAP_ANISO"), {{"0", "Off (1x)"}, {"2", "2x"}, {"4", "4x"}, {"8", "8x"}, {"16", "16x"}}, 0, 0, "", "SNAP_ANISO", nullptr, nullptr, nullptr, "SNAP_ANISO"},
+      {"", "Post-processing", kSection, kLive, "", ""},
+      {"gfx_pass_bloom", "Bloom", kChoice, kLive,
+       "The soft glow around bright areas. On is the game's own look. Off skips the glow: a subtle change, foliage against the sky looks a little crisper. It saves a fraction of a millisecond of graphics-card time. Photo scores do not read the picture's colors, so they do not change.", "default",
+       {{"default", "On (the game's own)"}, {"off", "Off"}}, 0, 0, "", "SNAP_PASS_OFF"},
       {"", "Shadows", kSection, kLive, "", ""},
       {"gfx_shadow_res", "Shadow resolution", kChoice, kLive,
        "Size of the moving shadow map, the one shadow that follows the Pokemon and the camera. The game uses 1024. Higher gives crisper shadow edges and uses more video memory. "

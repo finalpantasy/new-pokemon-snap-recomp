@@ -861,6 +861,9 @@ void build_pages() {
     p.items.push_back(choice("Sharpening", "gfx_sharpen", S_CFG, snapdef::def("SNAP_SHARPEN"),
                              {{"0.00", "Off"}, {"0.15", "0.15"}, {"0.30", "0.30"}, {"0.50", "0.50"}, {"0.75", "0.75"}, {"1.00", "1.00"}},
                              "A gentle sharpening pass after anti-aliasing. Too much makes edges look hard."));
+    p.items.push_back(choice("Bloom", "gfx_pass_bloom", S_CFG, "default",
+                             {{"default", "On (the game's own)"}, {"off", "Off"}},
+                             "The soft glow around bright areas. On is the game's own look. Off skips the glow: a subtle change, foliage against the sky looks a little crisper. Photo scores do not read the picture's colors, so they do not change."));
     g.pages.push_back(p);
   }
   // Detail

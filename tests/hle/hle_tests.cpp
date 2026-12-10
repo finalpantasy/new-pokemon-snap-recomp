@@ -2823,6 +2823,22 @@ static void test_padfx() {
   CHECK(!std::getenv("SNAP_LIGHTING") || !*std::getenv("SNAP_LIGHTING"));
   settings::forget_exported_env();
   _putenv_s("SNAP_LIGHTING", "");
+  // Bloom is back (2026-12-10): not retired, "off" exports SNAP_PASS_OFF=BloomCreate,BloomDraw, "default" (On) leaves it unset; depth of field, film grain and chromatic aberration stay retired
+  // (the game never turns them on) and add nothing to SNAP_PASS_OFF
+  _putenv_s("SNAP_PASS_OFF", "");
+  CHECK(!settings::is_retired("gfx_pass_bloom") && settings::is_retired("gfx_pass_dof") && settings::is_retired("gfx_pass_grain") && settings::is_retired("gfx_pass_aberration"));
+  settings::set("gfx_pass_bloom", "off");
+  CHECK(settings::get("gfx_pass_bloom") == "off" && std::getenv("SNAP_PASS_OFF") && std::string(std::getenv("SNAP_PASS_OFF")) == "BloomCreate,BloomDraw");
+  settings::set("gfx_pass_dof", "off");
+  settings::set("gfx_pass_grain", "off");
+  settings::set("gfx_pass_aberration", "off");
+  CHECK(!settings::has("gfx_pass_dof") && settings::get("gfx_pass_dof") != "off" && std::string(std::getenv("SNAP_PASS_OFF")) == "BloomCreate,BloomDraw");
+  settings::forget_exported_env();
+  settings::set("gfx_pass_bloom", "default");
+  settings::apply(true);
+  CHECK(!std::getenv("SNAP_PASS_OFF") || !*std::getenv("SNAP_PASS_OFF"));
+  settings::forget_exported_env();
+  _putenv_s("SNAP_PASS_OFF", "");
   _putenv_s("SNAP_ANISO", "");
   // Look (owner 2026-11-15, kept as the default in the option audit 2026-12-08): an existing profile with no saved Look gets the Enhanced column for every key it never saved, keeps the keys it did save,
   // a saved gfx_look=original follows the Original column, and SNAP_VISUALS set by hand wins over both
